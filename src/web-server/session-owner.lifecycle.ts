@@ -36,6 +36,7 @@ import type { StoredSession as StoredSidecar } from '../cli/session-store.js';
 import type { SlashContext } from '../cli/slash/types.js';
 import type { CommandControl } from './shared/command-wire.js';
 import type { SessionOwner } from './session-owner.js';
+import { HttpError } from './http-error.js';
 
 // ---------------------------------------------------------------------------
 // /exit
@@ -186,7 +187,7 @@ export async function handleWebResumeTarget(
     return { kind: 'navigate', sessionId: newInfo.id };
   } catch (err) {
     console.error('[web /resume] failed:', err);
-    ctx.out.error('Failed to resume session.');
+    ctx.out.error(err instanceof HttpError ? err.message : 'Failed to resume session.');
     return 'continue';
   }
 }
@@ -355,7 +356,7 @@ export async function handleWebFork(
     return { kind: 'navigate', sessionId: newInfo.id };
   } catch (err) {
     console.error('[web /fork] failed:', err);
-    ctx.out.error('Fork created but could not start new session.');
+    ctx.out.error(err instanceof HttpError ? err.message : 'Fork created but could not start new session.');
     // The sidecar fork exists — user can /resume it manually.
     ctx.out.info(`Resume the fork with: /resume ${forkId}`);
     return 'continue';

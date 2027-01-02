@@ -111,8 +111,10 @@ const IDENTITY_ALIASES: readonly string[] = [
  *
  * @param defaultModel - The server's launch model (used as the canonical
  *   "current" marker by the picker; not mutated here).
+ * @param servable - Keep only ids this surface can run. Filtered per id, before
+ *   grouping, so a row is never owned by an id that would be refused.
  */
-export function buildModelGroups(defaultModel?: string): ModelGroup[] {
+export function buildModelGroups(defaultModel?: string, servable: (id: string) => boolean = () => true): ModelGroup[] {
   const selected = defaultModel ?? String(loadConfig().model);
   const bindings = getSlotBindings();
 
@@ -134,6 +136,7 @@ export function buildModelGroups(defaultModel?: string): ModelGroup[] {
   const aliasToResolved = new Map<string, string>();
 
   for (const alias of candidateIds) {
+    if (!servable(alias)) continue;
     // Strip _1m suffix to find the base alias.
     const isOneMContext = alias.endsWith('_1m');
     const baseAlias = isOneMContext ? alias.slice(0, -3) : alias;
@@ -192,9 +195,9 @@ export function buildModelGroups(defaultModel?: string): ModelGroup[] {
  * Flat list of {id, label} for the legacy ModelInfo API shape.
  * `id` is the primary alias; `label` is "alias · Human Name".
  */
-export function buildFlatModelList(defaultModel?: string): Array<{ id: string; label: string }> {
+export function buildFlatModelList(defaultModel?: string, servable: (id: string) => boolean = () => true): Array<{ id: string; label: string }> {
   const selected = defaultModel ?? String(loadConfig().model);
-  const groups = buildModelGroups(selected);
+  const groups = buildModelGroups(selected, servable);
   const out: Array<{ id: string; label: string }> = [];
   for (const group of groups) {
     for (const row of group.rows) {
@@ -214,7 +217,7 @@ export function buildFlatModelList(defaultModel?: string): Array<{ id: string; l
   }
   // A `_1m` launch model with no base row is dropped above, but the <select>
   // still needs an entry for its value.
-  if (!out.some((m) => m.id === selected)) {
+  if (servable(selected) && !out.some((m) => m.id === selected)) {
     const resolved = resolveModelInput(selected) ?? selected;
     out.unshift({ id: selected, label: `${selected} · ${modelDisplayName(resolved)}` });
   }

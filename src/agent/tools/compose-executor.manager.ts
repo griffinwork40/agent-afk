@@ -6,6 +6,7 @@
  * @module agent/tools/compose-executor.manager
  */
 
+import { endpointKeysOpt } from '../auth/endpoint-keys.js';
 import { SubagentManager } from '../subagent.js';
 import type { SubagentProgressSink } from '../types/session-types.js';
 import { getCurrentSink } from '../_lib/skill-sink-channel.js';
@@ -48,6 +49,7 @@ export function createComposeManager(args: CreateComposeManagerArgs): SubagentMa
     // installed after manager construction are still observed.
     progressSink: isolatingProgressSink,
     ...(ctx.baseUrl !== undefined ? { baseUrl: ctx.baseUrl } : {}),
+    ...endpointKeysOpt(ctx.resolveApiKeyForModel),
     // Anchor every forked DAG node to the session's worktree (re-anchored via
     // setCwd). Without this the manager's parentCwd is undefined and nodes
     // fall back to the host's process.cwd() (subagent.ts fork fallback).

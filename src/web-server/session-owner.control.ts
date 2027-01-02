@@ -5,7 +5,7 @@ import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { clearConversation } from '../agent/session-control/index.js';
 import { FastModeController } from '../agent/fast-mode.js';
-import { resolveModelId } from '../agent/session/model-resolution.js';
+import { servingModel, webFastModeContext } from './session-owner.route.js';
 import { SessionLedgerWriter, type LedgerPayload } from '../agent/session-ledger.js';
 import { projectJournalMessages, readLedgerCostTotals, readLedgerToolDurations, readProjectionMessages } from './session-owner.projection.js';
 import { archiveSessionLedger } from './ledger-archive.js';
@@ -45,7 +45,6 @@ export class WebSessionControl {
     private readonly stats: SessionStats,
     private readonly onMetadata: (metadata: { model: string; name?: string }) => void,
     fastMode = new FastModeController(),
-    private readonly hasCustomEndpoint = false,
     private readonly owner?: SessionOwner,
     private readonly broadcastSubagentModel?: (model: AgentModelInput) => void,
   ) { this.fastMode = fastMode; }
@@ -57,13 +56,7 @@ export class WebSessionControl {
       ...(this.broadcastSubagentModel !== undefined
         ? { setDefaultSubagentModel: this.broadcastSubagentModel }
         : {}),
-      getFastModeContext: () => ({
-        resolvedModelId: resolveModelId(this.stats.model) ?? String(this.stats.model),
-        // WebSessionWiring currently explicitly constructs this provider family.
-        providerFamily: 'anthropic',
-        hasCustomEndpoint: this.hasCustomEndpoint,
-        executionPath: 'top-level',
-      }),
+      getFastModeContext: () => webFastModeContext(servingModel(this.session, String(this.stats.model))),
     };
   }
 

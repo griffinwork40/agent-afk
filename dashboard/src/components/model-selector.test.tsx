@@ -28,3 +28,10 @@ it('retains an authoritative current model and ignores the unresolved placeholde
   rerender(<ModelSelector onSelect={select} current="org/custom" />);
   expect(screen.getByRole('combobox')).toHaveValue('org/custom');
 });
+
+it('offers nothing but the server default when the server lists no usable model', async () => {
+  vi.mocked(apiFetch).mockResolvedValue({ default: 'gpt-5.5', models: [] });
+  render(<ModelSelector onSelect={vi.fn()} />);
+  await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('gpt-5.5'));
+  expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['gpt-5.5']);
+});

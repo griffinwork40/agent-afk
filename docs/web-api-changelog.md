@@ -4,6 +4,22 @@ Wire-format additions and semantic changes to the web server HTTP API.
 Breaking changes are called out explicitly; additive changes are backwards-compatible
 (new fields, new response shapes) and existing clients can ignore them.
 
+## 2027-01-01 — models this server cannot run (PR #6228)
+
+### `422 model_not_supported` added
+
+- `POST /api/sessions` and `POST /api/sessions/:id/resume` answer 422
+  `{ "error": "model_not_supported", "message": "…" }` when the model cannot run
+  in a browser chat on this server, for example one that needs another provider.
+  No session is created. `message` is written for the user and can be shown as is.
+- **Before**: such a session was created, and its prompts went to the wrong provider.
+
+### `GET /api/models` lists only usable models
+
+- `models` and `groups` leave out every model that create would refuse. Both can
+  be empty.
+- `default` is still the server's launch model, even when it is not in the list.
+
 ## 2027-01-01 — what background chats are doing
 
 ### `GET /api/sessions` — `busy` and `lastTurnFailed` added (additive)

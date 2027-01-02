@@ -11,6 +11,7 @@
  * @module agent/tools/skill-executor/fork-child-config
  */
 
+import { endpointKeysOpt } from '../../auth/endpoint-keys.js';
 import { SubagentManager } from '../../subagent.js';
 import { coerceCrossProviderChildModel } from '../../subagent/child-model-fallback.js';
 import { chainCanUseTool, childGateFor, skillChildOrigin } from '../nesting.can-use-tool.js';
@@ -64,6 +65,7 @@ function buildSkillChildManager(
 ): SubagentManager {
   return new SubagentManager({
     parentAbortSignal: signal,
+    ...endpointKeysOpt(ctx.resolveApiKeyForModel),
     ...(sessionModel !== undefined ? { sessionModel } : {}), // #652 coercion substitute
     ...(ctx.onSubagentSucceeded !== undefined ? { onSubagentSucceeded: ctx.onSubagentSucceeded } : {}),
     ...(ctx.traceWriter !== undefined ? { traceWriter: ctx.traceWriter } : {}),

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { ServerResponse } from 'node:http';
 import { handleResumeSession } from './routes.resume.js';
+import { HttpError } from './http-error.js';
 import type { RouteContext } from './routes.js';
 
 function fakeRes(): { res: ServerResponse; status: () => number; body: () => Record<string, unknown> } {
@@ -46,6 +47,14 @@ describe('POST /api/sessions/:id/resume', () => {
     await handleResumeSession(ctxWith(async () => { throw new Error('boom'); }), r.res, 'old-1');
     expect(r.status()).toBe(500);
     expect(r.body()).toMatchObject({ error: 'resume_failed', message: 'Failed to resume session.' });
+  });
+
+  it('passes a typed refusal through, so the user sees why', async () => {
+    const r = fakeRes();
+    const envelope = { error: 'model_not_supported', message: 'gpt-5.5 cannot run in a browser chat' };
+    await handleResumeSession(ctxWith(async () => { throw new HttpError(422, envelope); }), r.res, 'old-1');
+    expect(r.status()).toBe(422);
+    expect(r.body()).toEqual(envelope);
   });
 
   it('501 on an attach-only server', async () => {

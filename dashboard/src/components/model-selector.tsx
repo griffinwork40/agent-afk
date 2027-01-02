@@ -76,8 +76,9 @@ export function ModelSelector({ onSelect, current, className, disabled }: ModelS
     apiFetch<{ models: ModelInfo[]; groups?: ModelGroup[]; default?: string }>('/api/models')
       .then((data) => {
         if (cancelled) return;
-        // Prefer flat models list (already deduped and ordered by the server).
-        if (data.models?.length > 0) setModels(data.models);
+        // Flat list, already deduped and ordered. An empty one means no model
+        // can run here, so it replaces the fallback list too.
+        if (Array.isArray(data.models)) setModels(data.models);
         if (data.default) setServerDefault(data.default);
       })
       .catch(() => {

@@ -2,7 +2,10 @@
 // A new/moved helper must be executed as a real module or explicitly reviewed
 // here; reusing a familiar export name in an unreviewed module must not pass.
 export const boundaries = new Set([
+  'agent/auth/credential-endpoint.ts',
+  'agent/auth/credential-resolver.ts',
   'agent/auth/credential-source.ts',
+  'agent/auth/endpoint-keys.ts',
   'agent/background-registry.ts',
   'agent/background-summarizer.ts',
   'agent/companion/index.ts',
@@ -24,7 +27,9 @@ export const boundaries = new Set([
   'agent/session/deferred-parent-proxy.ts',
   'agent/session/manager-shutdown-config.ts',
   'agent/session/model-resolution.ts',
+  'agent/session/model-slots.ts',
   'agent/session/register-surface-session.ts',
+  'agent/session/slot-key-owner.ts',
   'agent/session/wire-executors.ts',
   'agent/shell-jobs/process-jobs.ts',
   'agent/state/state-store.ts',
@@ -64,5 +69,6 @@ export const boundaries = new Set([
   'web-server/session-owner.autosave.ts',
   'web-server/session-owner.control.ts',
   'web-server/session-owner.mcp-warm.ts',
+  'web-server/session-owner.route.ts',
   'web-server/session-owner.slash.ts',
 ]);

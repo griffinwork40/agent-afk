@@ -21,7 +21,9 @@
 import { AgentSession } from '../agent/session/agent-session.js';
 import { createDefaultHookRegistry } from '../agent/default-hook-registry.js';
 import { seedPersistedGrants } from '../agent/permissions-store.js';
-import { getApiKeyForModel, resolveBaseSystemPrompt } from '../cli/shared-helpers.js';
+import { resolveBaseSystemPrompt } from '../cli/shared-helpers.js';
+import { resolveSessionEndpoint } from '../cli/session-endpoint.js';
+import { assertWebModel, guardModelSwitch, webModelRefusal, webSessionsAreRouted } from './session-owner.route.js';
 import { resolveTopLevelAutoCompact } from '../cli/config/auto-compact.js';
 import { prewarmWebSessionMcp, wireWebSession, type WebSessionWiringInternal } from './session-owner.wiring.js';
 
@@ -139,6 +141,9 @@ export class SessionOwner {
 
   get defaultModel(): string { return this.options.model; }
 
+  /** Why a new chat on `model` would be refused, or undefined when it would start. */
+  modelRefusal(model: string): string | undefined { return webModelRefusal(model, webSessionsAreRouted(), this.options.model); }
+
   private get baseCwd(): string {
     return this.options.cwd ?? process.cwd();
   }
@@ -154,7 +159,11 @@ export class SessionOwner {
   async create(request: CreateSessionRequest = {}, resumeConfig: Partial<import('../agent/types.js').AgentConfig> = {}): Promise<OwnedSessionInfo> {
     const cwd = this.options.allowArbitraryCwd === true ? (request.cwd ?? this.baseCwd) : this.baseCwd;
     const model = request.model ?? this.options.model;
-    const apiKey = getApiKeyForModel(model);
+    // Invariant: decided once, BEFORE any credential is read or executor built.
+    // Re-reading it later could put another provider's key on the direct path.
+    const routed = webSessionsAreRouted();
+    assertWebModel(model, routed, this.options.model);
+    const endpoint = resolveSessionEndpoint(model);
 
     // `resolveBaseSystemPrompt()` calls `loadSystemPrompt()` which throws when
     // AFK_FRAMEWORK_PROMPT_FILE is set to a bad path. Catch here so a stale
@@ -175,7 +184,7 @@ export class SessionOwner {
     // Full executor + trace + MCP wiring (mirrors REPL/Telegram Anthropic).
     const fastModeController = new FastModeController();
     const wiring = await wireWebSession({
-      model, apiKey, cwd, rawPrompt, rawPromptSource, operatorOverlay, fastModeController,
+      model, endpoint, cwd, rawPrompt, rawPromptSource, operatorOverlay, fastModeController,
     }) as WebSessionWiringInternal;
 
     // Hook registry with the shared memory store so session-end writes land in
@@ -198,12 +207,14 @@ export class SessionOwner {
     const config: AgentConfig = {
       model,
       surface: 'web',
-      apiKey,
+      apiKey: endpoint.apiKey,
+      ...(endpoint.baseUrl !== undefined ? { baseUrl: endpoint.baseUrl } : {}),
       cwd,
       hookRegistry: registry,
       permissionMode: this.options.permissionMode ?? 'bypassPermissions',
-      provider: wiring.provider,
-      ...(wiring.providerFactory !== undefined ? { providerFactory: wiring.providerFactory } : {}),
+      // Exactly one of the two: a factory alone always means the router, a
+      // provider alone always means the direct path (see session-owner.route.ts).
+      ...(routed ? { providerFactory: wiring.providerFactory } : { provider: wiring.provider }),
       drainSubagents: wiring.drainSubagents,
       getPendingChildTerminalWrites: wiring.getPendingChildTerminalWrites,
       getPendingChildBillingStreams: wiring.getPendingChildBillingStreams,
@@ -237,6 +248,7 @@ export class SessionOwner {
 
     // Late-bind the deferred parent proxy so executors resolve session fields.
     wiring.__bindSession(session);
+    guardModelSwitch(session, model, routed, this.options.model);
     seedPersistedGrants(wiring.provider);
 
     // Wire session-layer Stop dispatch (#2957) — every other surface (REPL,
@@ -285,7 +297,7 @@ export class SessionOwner {
       record.model = meta.model;
       if (meta.name) record.name = meta.name;
       else delete record.name;
-    }, fastModeController, false, this, wiring.executors.setDefaultSubagentModel);
+    }, fastModeController, this, wiring.executors.setDefaultSubagentModel);
     this.controls.set(id, control);
     this.autosavers.set(id, control.autosaver((err) => {
       console.error(`[afk web] session ${id} autosave failed; it may not be resumable:`, err);

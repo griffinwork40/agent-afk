@@ -129,6 +129,14 @@ afk web --port 4242 --model opus --no-open
 
 To keep the same token across restarts, supply a nonempty `AFK_WEB_TOKEN` from your environment or secret manager. Treat it as an agent-control credential. Avoid putting literal credentials in commands that will be retained in shell history.
 
+### Which models a browser chat can use
+
+Browser chats run on Anthropic models, or on the Anthropic-compatible server set with `AFK_LOCAL_BASE_URL`. A model that needs another provider (GPT, Grok, or a tier bound to one) is left out of the model menu, and starting, resuming or switching to one is refused with a message. Nothing is sent, and no key goes to a provider it does not belong to. Setting `AFK_PROVIDER` to another provider refuses every browser chat. With `models.fallback` configured and no `AFK_PROVIDER`, all providers work, each with its own key.
+
+Switching to a tier that has its own endpoint or key needs a new chat.
+
+GPT child agents, and GPT chats when `models.fallback` is set, use `AFK_OPENAI_BASE_URL` if `OPENAI_API_KEY` or `CODEX_API_KEY` is set. Without one of those keys, or with a `provider: "chatgpt-oauth"` tier that has no `baseUrl`, AFK ignores the variable and uses OpenAI, so a ChatGPT login never reaches another server. `afk acp` follows the same rules, except that its GPT `compose` nodes can still go to OpenAI directly.
+
 ## Authentication and network safety
 
 <Callout type="warn">

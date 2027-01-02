@@ -13,9 +13,9 @@ const modules: Record<Surface, string[]> = {
   Telegram: ['create-session', 'session-anthropic', 'session-openai', 'session-xai', 'session-builder',
     'session-provider', 'session-lifecycle', 'construct-session', 'wire-telegram-executors', 'mcp-session', 'afk-hook-bundle']
     .map((s) => `telegram/${s}.ts`),
-  web: ['session-owner', 'session-owner.wiring', 'session-owner.provider'].map((s) => `web-server/${s}.ts`),
-  ACP: ['acp.session', 'acp.session.mcp', 'acp.session.prompt', 'acp.session.provider', 'acp.session.resources', 'chat.mcp-setup']
-    .map((s) => `${cli}${s}.ts`),
+  web: ['cli/session-endpoint.ts', ...['session-owner', 'session-owner.wiring', 'session-owner.provider'].map((s) => `web-server/${s}.ts`)],
+  ACP: ['cli/session-endpoint.ts', ...['acp.session', 'acp.session.mcp', 'acp.session.prompt', 'acp.session.provider', 'acp.session.resources', 'chat.mcp-setup']
+    .map((s) => `${cli}${s}.ts`)],
 };
 
 // Pure helpers any surface may import; executed for real, not faked.

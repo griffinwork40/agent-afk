@@ -74,6 +74,10 @@ vi.mock('../../paths.js', () => ({
 // paths.js is partially mocked, so the real config-tier read would throw; stub the resolver.
 vi.mock('../config/auto-compact.js', () => ({ resolveTopLevelAutoCompact: () => ({ threshold: 0.45 }) }));
 
+// The real module reaches the provider registry, which needs more of paths.js than is mocked here.
+vi.mock('../session-endpoint.js', () => ({
+  resolveSessionEndpoint: () => ({ apiKey: 'test-key', resolveApiKeyForModel: () => 'test-key' }),
+}));
 vi.mock('../shared-helpers.js', () => ({
   getApiKeyForModel: vi.fn(() => 'test-key'),
   getModel: vi.fn(() => 'sonnet'),

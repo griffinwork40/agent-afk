@@ -21,6 +21,7 @@
  * wiring asymmetries (`model`/`managerParentModel`, `cwd`/`nestedCwd`,
  * `traceWriter`/`skillTraceWriter`); each is documented at its declaration.
  */
+import { endpointKeysOpt } from '../auth/endpoint-keys.js';
 import { SubagentManager } from '../subagent.js';
 import { SubagentExecutor } from '../tools/subagent-executor.js';
 import { SkillExecutor } from '../tools/skill-executor.js';
@@ -333,12 +334,13 @@ function buildRootManager(
   cwdOpt: Pick<SubagentManagerOptions, 'cwd'>,
   traceOpt: Pick<SubagentManagerOptions, 'traceWriter'>,
   surface: Surface,
-  opts: Pick<WireExecutorsOptions, 'workspaceStore' | 'sessionLabel' | 'hookRegistry'>,
+  opts: Pick<WireExecutorsOptions, 'workspaceStore' | 'sessionLabel' | 'hookRegistry' | 'resolveApiKeyForModel'>,
 ): SubagentManager {
   return new SubagentManager({
     ...credentialOpt,
     sessionModel: model, // #652 coercion substitute: the session's real model, not the key's source model
     ...baseUrlOpt,
+    ...endpointKeysOpt(opts.resolveApiKeyForModel),
     ...cwdOpt,
     ...traceOpt,
     surface,

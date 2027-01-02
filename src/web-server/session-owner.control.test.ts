@@ -26,6 +26,7 @@ function setup() {
     reset: vi.fn(async () => { fake.sessionId = 'fresh-provider'; }),
     waitForInitialization: vi.fn(async () => ({ sessionId: fake.sessionId })),
     setModel: vi.fn(),
+    getSessionMetadata: vi.fn(() => ({})),
     pushSidebandEvent: vi.fn(),
     recordLedgerElicitation: vi.fn(),
     listRewindTargets: vi.fn(() => []),
@@ -261,7 +262,7 @@ describe('WebSessionControl /subagent-model wiring', () => {
     const stats = createSessionStats('sonnet');
     const session = { waitForInitialization: vi.fn(async () => ({})) } as unknown as AgentSession;
     const broadcast = vi.fn();
-    const control = new WebSessionControl('stable-web', session, stats, vi.fn(), new FastModeController(), false, undefined, broadcast);
+    const control = new WebSessionControl('stable-web', session, stats, vi.fn(), new FastModeController(), undefined, broadcast);
     const writer = new BufferingWriter();
     const ctx = createWebSlashContext({ current: session }, stats, writer, '/tmp');
     return { stats, broadcast, control, ctx };
