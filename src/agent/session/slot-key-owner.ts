@@ -21,11 +21,17 @@
  * @module agent/session/slot-key-owner
  */
 import { env } from '../../config/env.js';
+import { classifyEndpoint, OFFICIAL_API_HOSTS } from '../auth/credential-endpoint.js';
 import { providerForModel } from '../providers/index.js';
 import type { ProviderId } from '../providers/provider-id.js';
 import { sameCredentialFamily } from '../tools/child-credential.js';
 import { resolveBinding, type ModelSlots } from './model-slots.js';
 import { explicitSlotRoute } from './slot-route.js';
+
+/** A provider's own API under a global endpoint variable is not a gateway. */
+function isGateway(url: string | undefined, vendor: keyof typeof OFFICIAL_API_HOSTS): boolean {
+  return Boolean(url) && classifyEndpoint(url!, OFFICIAL_API_HOSTS[vendor]) !== 'official';
+}
 
 export function slotKeyIsForeign(
   model: string,
@@ -33,10 +39,10 @@ export function slotKeyIsForeign(
   wire: ProviderId = providerForModel(model, slots ? { slots } : undefined),
 ): boolean {
   const binding = resolveBinding(model, slots);
-  const redirected = Boolean(
-    (wire === 'anthropic' && env.AFK_LOCAL_BASE_URL)
-    || (wire === 'openai-compatible' && env.AFK_OPENAI_BASE_URL),
-  );
+  const redirected = wire === 'anthropic'
+    ? isGateway(env.AFK_LOCAL_BASE_URL, 'anthropic')
+    // The SDK reads OPENAI_BASE_URL itself when AFK's own variable is unset.
+    : wire === 'openai-compatible' && isGateway(env.AFK_OPENAI_BASE_URL || env.OPENAI_BASE_URL, 'openai');
   if (binding.apiKey === undefined && redirected) return false;
   const gateway = redirected || Boolean(binding.baseUrl);
   const owner = explicitSlotRoute(binding.provider)

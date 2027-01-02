@@ -6,7 +6,7 @@ import { resolveInner } from '../providers/router/provider-router.resolve.js';
 import type { AgentConfig } from '../types.js';
 import type { ModelProvider } from '../provider.js';
 
-beforeEach(() => { vi.stubEnv('AFK_OPENAI_BASE_URL', ''); vi.stubEnv('AFK_LOCAL_BASE_URL', ''); });
+beforeEach(() => { for (const name of ['AFK_OPENAI_BASE_URL', 'OPENAI_BASE_URL', 'AFK_LOCAL_BASE_URL']) vi.stubEnv(name, ''); });
 afterEach(() => { resetSlotBindings(); vi.unstubAllEnvs(); });
 
 const URL = 'http://127.0.0.1:9/x';
@@ -80,4 +80,34 @@ describe('--provider beats AFK_PROVIDER when the slot key is checked', () => {
     } as never);
     expect(innerConfig.apiKey).toBe(key);
   });
+});
+
+it('a provider\'s own API in AFK_OPENAI_BASE_URL is not a gateway', () => {
+  vi.stubEnv('AFK_PROVIDER', 'openai');
+  vi.stubEnv('AFK_OPENAI_BASE_URL', 'https://api.openai.com/v1');
+  setSlotBindings({ ...computeSlotBindings(), medium: { id: 'claude-haiku-5-5', provider: 'anthropic' } });
+  expect(slotKeyIsForeign('medium')).toBe(true);
+});
+
+it('OPENAI_BASE_URL, read by the SDK itself, counts as the OpenAI gateway', () => {
+  vi.stubEnv('AFK_PROVIDER', '');
+  vi.stubEnv('OPENAI_BASE_URL', URL);
+  setSlotBindings({ ...computeSlotBindings(), medium: { id: 'claude-custom', apiKey: 'K' } });
+  const target: SlotCredentialTarget = { model: 'medium' };
+  applySlotCredentials(target, undefined, 'openai-compatible');
+  expect(target.apiKey).toBe('K');
+});
+
+// The endpoint must land on the field the running provider reads; otherwise the
+// slot's key goes to that vendor's default host.
+it.each([
+  ['', 'anthropic', { baseUrl: URL }],
+  ['anthropic', 'openai-compatible', { openaiBaseUrl: URL }],
+] as const)('AFK_PROVIDER=%j, running on %s: a slot without a provider keeps its key and endpoint together', (pin, actual, endpoint) => {
+  vi.stubEnv('AFK_PROVIDER', pin);
+  setSlotBindings({ ...computeSlotBindings(), medium: { id: 'gpt-4o', apiKey: 'K', baseUrl: URL } });
+  const target: SlotCredentialTarget = { model: 'medium' };
+  applySlotCredentials(target, undefined, actual);
+  expect(target).toMatchObject({ apiKey: 'K', ...endpoint });
+  expect(Object.keys(endpoint)[0] === 'baseUrl' ? target.openaiBaseUrl : target.baseUrl).toBeUndefined();
 });

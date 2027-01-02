@@ -63,7 +63,9 @@ export function resolveComposeNodeProvider(
   const { namedAgentAllowedTools, readOnlyBash } = restrictions;
   const canUseTool = chainCanUseTool(restrictions.canUseTool, restrictions.surfaceGate);
   const restricted = canUseTool !== undefined || readOnlyBash === true;
-  if (workspaceStore === undefined && !restricted) return {};
+  // The bare fallback cannot carry a session endpoint, so a node that has one
+  // needs a constructed provider too.
+  if (workspaceStore === undefined && !restricted && openaiBaseUrl === undefined) return {};
   return {
     provider: buildComposeNodeProvider(nodeModel, workspaceStore, {
       openaiBaseUrl,

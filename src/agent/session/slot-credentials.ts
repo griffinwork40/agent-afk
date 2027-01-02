@@ -178,9 +178,11 @@ export function applySlotCredentials(config: SlotCredentialTarget, bindings?: Mo
     return;
   }
 
-  const route =
-    explicitSlotRoute(binding.provider) ??
-    providerForModel(config.model, bindings ? { slots: bindings } : undefined);
+  const named = providerForModel(config.model, bindings ? { slots: bindings } : undefined);
+  // The provider that will send the request. Both xAI ids build the same one, and
+  // only the named id tells the login from the key.
+  const wire = actual === undefined || sameCredentialFamily(actual, named) ? named : actual;
+  const route = explicitSlotRoute(binding.provider) ?? wire;
 
   // A slot bound `provider: 'chatgpt-oauth'` selects the ChatGPT-subscription
   // token for THIS tier ahead of OPENAI_API_KEY / an explicit key — see
@@ -206,7 +208,7 @@ export function applySlotCredentials(config: SlotCredentialTarget, bindings?: Mo
   // Contract: an AFK_PROVIDER pin can run this slot on another provider than the
   // one its key was issued for; that provider then resolves its own key.
   if (binding.apiKey !== undefined) {
-    config.apiKey = slotKeyIsForeign(config.model, bindings, actual) ? undefined : binding.apiKey;
+    config.apiKey = slotKeyIsForeign(config.model, bindings, wire) ? undefined : binding.apiKey;
   } else if (
     route === 'openai-compatible' ||
     route === 'xai' ||
@@ -218,7 +220,6 @@ export function applySlotCredentials(config: SlotCredentialTarget, bindings?: Mo
     // unless the slot names an endpoint that source does not belong to. Under a
     // conflicting AFK_PROVIDER pin the slot's endpoint is not used, so neither
     // is its placeholder.
-    const wire = actual ?? providerForModel(config.model, bindings ? { slots: bindings } : undefined);
     config.apiKey = sameCredentialFamily(wire, route) ? slotEndpointPlaceholderKey(binding, route) : undefined;
     // An `AFK_PROVIDER=xai-oauth` pin ignores this slot's endpoint and uses the login.
     if (route === 'xai-oauth') config.apiKey = undefined;

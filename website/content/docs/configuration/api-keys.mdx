@@ -27,7 +27,7 @@ codex login
 afk chat --model gpt-5.6-terra "Hello"
 ```
 
-OpenAI-compatible auth checks in this order: explicit per-session or per-slot API key, `OPENAI_API_KEY`, legacy `CODEX_API_KEY`, then an API key in `~/.codex/auth.json`, then a ChatGPT OAuth access token in that file as the **last resort**. An explicit slot binding with `provider: "chatgpt-oauth"` forces the ChatGPT token for that slot even when an API key exists. Nothing from `~/.codex/auth.json` is sent to a custom `AFK_OPENAI_BASE_URL`; see [Local OpenAI-compatible shims](/configuration/models-providers#local-openai-compatible-shims-mlx-ollama-llamacpp-vllm). AFK reads Codex OAuth state but does not refresh its token; renew it with `codex login` when it expires. The subscription OAuth path uses the Responses API, which may not support every model or endpoint.
+OpenAI-compatible auth checks in this order: explicit per-session or per-slot API key, `OPENAI_API_KEY`, legacy `CODEX_API_KEY`, then an API key in `~/.codex/auth.json`, then a ChatGPT OAuth access token in that file as the **last resort**. An explicit slot binding with `provider: "chatgpt-oauth"` forces the ChatGPT token for that slot even when an API key exists. Nothing from `~/.codex/auth.json` is sent to a custom `AFK_OPENAI_BASE_URL`, unless the slot sets `provider: "chatgpt-oauth"`; see [Local OpenAI-compatible shims](/configuration/models-providers#local-openai-compatible-shims-mlx-ollama-llamacpp-vllm). AFK reads Codex OAuth state but does not refresh its token; renew it with `codex login` when it expires. The subscription OAuth path uses the Responses API, which may not support every model or endpoint.
 
 ## xAI
 
