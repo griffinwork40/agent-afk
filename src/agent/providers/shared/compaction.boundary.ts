@@ -4,7 +4,7 @@
  *
  * @module agent/providers/shared/compaction.boundary
  */
-import type { CompactionOps } from './compaction.js';
+import { COMPACT_IN_TURN_NOTE, COMPACT_SUMMARY_HEADER, type CompactionOps } from './compaction.js';
 
 /**
  * Default context-window fullness fraction (0–1) at/above which compaction
@@ -105,6 +105,9 @@ const IN_TURN_KEEP_SHARE = 0.25;
  */
 const MIN_IN_TURN_FREED_CHARS = 8_000;
 
+/** Messages `[summary, ack]` that every pass puts in front of history. */
+export const PREAMBLE_LENGTH = 2;
+
 /** Nominal size of one image (about 1.5k tokens). Its base64 length says nothing about its cost. */
 export const IMAGE_SIZE_CHARS = 6_000;
 
@@ -141,16 +144,31 @@ export function planCompactionCut<M>(
   shrinkAtFraction: number = DEFAULT_COMPACT_SHRINK_THRESHOLD,
 ): CompactionCut<M> {
   const base = findCompactionBoundaryAdaptive(messages, keepLastN, ops, usedFraction, shrinkAtFraction);
-  if (usedFraction < shrinkAtFraction) return { boundary: base, pinned: [] };
+  const isFull = usedFraction >= shrinkAtFraction;
   const size = (list: ReadonlyArray<M>): number => list.reduce((sum, m) => sum + ops.sizeChars(m), 0);
-  /** The cut at `boundary`, or `undefined` when it splits a turn and frees too little. */
+  const summary = messages[0] === undefined ? '' : ops.renderMessage(messages[0]);
+  // Messages an earlier pass put in front of history. A cut that removes only
+  // these would replace a summary with a summary of itself.
+  const firstNew = summary.includes(COMPACT_SUMMARY_HEADER) ? PREAMBLE_LENGTH : 0;
+  // Below the threshold only whole turns are dropped, except that messages an
+  // earlier pass carried stay carried while their turn is still being cut.
+  const carries = isFull || summary.includes(COMPACT_IN_TURN_NOTE);
+  /** The cut at `boundary`, or `undefined` when it would free too little to be worth a summary. */
   const cutAt = (boundary: number): CompactionCut<M> | undefined => {
-    const pinned = boundary > 0 ? userMessagesOfCutTurn(messages, boundary, ops) : [];
+    if (boundary <= firstNew) return undefined;
+    const pinned = carries ? userMessagesOfCutTurn(messages, boundary, ops) : [];
     if (pinned.length === 0) return { boundary, pinned };
-    const freed = size(messages.slice(0, boundary)) - size(pinned);
-    return freed < MIN_IN_TURN_FREED_CHARS ? undefined : { boundary, pinned };
+    const freed = size(messages.slice(firstNew, boundary)) - size(pinned);
+    return freed < (isFull ? MIN_IN_TURN_FREED_CHARS : 1) ? undefined : { boundary, pinned };
   };
-  return cutAt(relieveHeavyTail(messages, base, ops)) ?? cutAt(base) ?? { boundary: 0, pinned: [] };
+  const candidates = isFull
+    ? [relieveHeavyTail(messages, base, ops), findCompactionBoundary(messages, 1, ops), base]
+    : [base];
+  for (const boundary of candidates) {
+    const cut = cutAt(boundary);
+    if (cut !== undefined) return cut;
+  }
+  return { boundary: Math.min(base, 0), pinned: [] };
 }
 
 /** Move `base` later when the tail it keeps is too large; `base` when no later cut exists. */

@@ -166,6 +166,42 @@ function suite<M>(w: Wire<M>): void {
       expectPaired(w.ids(messages));
     });
 
+    it('does not report success for summarizing only the previous summary', async () => {
+      const messages = [w.user('ORIGINAL OBJECTIVE'), ...rounds(0, 60), w.answer('done')];
+      expect((await compact(messages)).result.compacted).toBe(true);
+      messages.push(w.user('NEXT'), ...rounds(60, 62), w.answer('ok'));
+      w.beforeRequest(messages);
+      const before = [...messages];
+      const { result, transcript } = await compact(messages, 0.5);
+      expect(result.compacted).toBe(false);
+      expect(transcript).toBe('');
+      expect(messages).toEqual(before);
+    });
+
+    it('frees the older turn when a large new message leaves only the summary before it', async () => {
+      const messages = [w.user('ORIGINAL OBJECTIVE'), ...rounds(0, 60), w.answer('done')];
+      await compact(messages);
+      const next = w.user('p'.repeat(200_000));
+      messages.push(next, w.answer('ok'));
+      const { result } = await compact(messages);
+      expect(result.compacted).toBe(true);
+      expect(messages[2]).toBe(next);
+      expect(w.ids(messages)).toEqual([]);
+    });
+
+    it('keeps the request on a later pass below the shrink threshold', async () => {
+      const request = w.user('ORIGINAL OBJECTIVE');
+      const correction = w.user('use staging, not prod');
+      const messages = [request, ...rounds(0, 20), correction, ...rounds(20, 60), w.answer('done')];
+      await compact(messages);
+      messages.push(w.user('NEXT'), ...rounds(60, 70), w.answer('ok'));
+      w.beforeRequest(messages);
+      await compact(messages, 0.5);
+      expect(messages).toContain(request);
+      expect(messages).toContain(correction);
+      expect(w.ops.renderMessage(messages[0]!)).toContain(COMPACT_IN_TURN_NOTE);
+    });
+
     it('never falls back to a cut that drops the request and frees almost nothing', async () => {
       const request = w.user('ORIGINAL OBJECTIVE');
       const messages = [
@@ -256,6 +292,27 @@ describe('compaction cuts inside a long turn', () => {
     expect(messages[3]).toEqual({ role: 'user', content: [{ type: 'text', text: 'use staging, not prod' }] });
     expect(messages[4]!.role).toBe('assistant');
     expectPaired(anthropic.ids(messages));
+  });
+
+  it('anthropic-direct: drops tool screenshots from a session that started on an OpenAI model', async () => {
+    const request = anthropic.user('ORIGINAL OBJECTIVE');
+    const shot = (i: number, ...typed: string[]): MessageParam[] => [
+      ...anthropic.round([`s${i}`], 10),
+      { role: 'user', content: [
+        { type: 'text', text: 'Image output from the `browser_screenshot` tool call (referenced above):' },
+        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } },
+        ...typed.map((text) => ({ type: 'text' as const, text })),
+      ] },
+    ];
+    const messages = [request, ...shot(0, 'use staging, not prod'), ...Array.from({ length: 20 }, (_, i) => shot(i + 1)).flat()];
+    anthropic.beforeRequest(messages);
+    const result = await runCompactionCore<MessageParam>({
+      messages, ops: anthropicCompactionOps, keepLastN: 2, usedFraction: FULL,
+      summarize: async () => 'SUMMARY', isAborted: () => false,
+    });
+    expect(result.compacted).toBe(true);
+    expect(messages.slice(2, 4)).toEqual([request, { role: 'user', content: [{ type: 'text', text: 'use staging, not prod' }] }]);
+    expect(anthropic.ops.isRoundStart(messages[4]!)).toBe(true);
   });
 
   it('openai-compatible: keeps text typed after a screenshot round', async () => {

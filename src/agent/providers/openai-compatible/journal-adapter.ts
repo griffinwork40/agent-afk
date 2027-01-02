@@ -48,6 +48,7 @@ import type {
 } from '../../journal/index.js';
 import { JournalProvenance, readResultFlags, tagResultFlags } from '../../journal/index.js';
 import type { OpenAIContentPart, OpenAIMessage } from './messages.js';
+import { RESUMED_TOOL_IMAGE_LABEL } from '../shared/tool-image-label.js';
 
 interface NativeToolCall {
   id: string;
@@ -223,7 +224,7 @@ function userFromJournal(msg: JournalMessage, out: OpenAIMessage[]): void {
     if (block.type === 'tool_result') out.push(toolResultMessage(block, toolImages));
     else pushUserBlock(parts, block);
   }
-  if (toolImages.length > 0) parts.unshift({ type: 'text', text: 'Image output from tool calls (referenced above):' }, ...toolImages);
+  if (toolImages.length > 0) parts.unshift({ type: 'text', text: RESUMED_TOOL_IMAGE_LABEL }, ...toolImages);
   const hadToolResults = msg.content.some((b) => b.type === 'tool_result');
   if (parts.length === 0 && hadToolResults) return;
   out.push({ role: 'user', content: partsToContent(parts) });

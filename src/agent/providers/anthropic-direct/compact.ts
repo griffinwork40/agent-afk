@@ -49,6 +49,7 @@ import { TRUNCATION_RECOVERY_PREFIX } from '../shared/truncation-recovery.js';
 import { isPersistentNudge } from '../../persistent/continuation.js';
 import { queuedUserText } from './compact.queued-text.js';
 import { isResumeBridge } from '../shared/resume-bridge.js';
+import { isToolImageContent } from '../shared/tool-image-label.js';
 
 // Re-export the shared constants so existing importers (compact-handler.ts,
 // compact.test.ts) keep resolving them from this module.
@@ -63,10 +64,11 @@ export { COMPACT_ACK_TEXT, COMPACT_SUMMARY_HEADER, COMPACT_SYSTEM_PROMPT };
  * (identified by {@link TRUNCATION_RECOVERY_PREFIX}), persistent-mode nudge or
  * history-repair bridge,
  * whether stored as a string or, after resume, as text blocks. Array content is
- * also not fresh when any block is a `tool_result`.
+ * also not fresh when any block is a `tool_result`, or when it is a tool-image
+ * follow-up from a session that started on an OpenAI model.
  */
 export function isFreshUserTurn(msg: MessageParam): boolean {
-  if (msg.role !== 'user' || isResumeBridge(msg)) return false;
+  if (msg.role !== 'user' || isResumeBridge(msg) || isToolImageContent(msg.content)) return false;
   const content = msg.content;
   if (typeof content === 'string') {
     return !isHarnessNudge(content);

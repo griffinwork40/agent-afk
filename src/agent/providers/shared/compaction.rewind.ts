@@ -4,11 +4,9 @@
  *
  * @module agent/providers/shared/compaction.rewind
  */
+import { PREAMBLE_LENGTH } from './compaction.boundary.js';
 import { COMPACT_IN_TURN_NOTE, COMPACT_PARTLY_WITHDRAWN_NOTE, COMPACT_WITHDRAWN_NOTE } from './compaction.js';
 import { isResumeBridge } from './resume-bridge.js';
-
-/** Messages `[summary, ack]` put in front of the carried user messages. */
-const PREAMBLE_LENGTH = 2;
 
 /**
  * A cut inside a turn leaves `[summary, ack, request, ...corrections, ...rounds]`,

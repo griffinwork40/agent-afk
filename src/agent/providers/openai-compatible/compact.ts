@@ -56,7 +56,7 @@ import {
 
 import { isHarnessNote } from '../shared/harness-notes.js';
 import { isResumeBridge } from '../shared/resume-bridge.js';
-import { isToolImageFollowup } from './loop.js';
+import { isToolImageContent } from '../shared/tool-image-label.js';
 import type { OpenAIMessage } from './messages.js';
 import { TRUNCATION_RECOVERY_PREFIX } from '../shared/truncation-recovery.js';
 import { isPersistentNudge } from '../../persistent/continuation.js';
@@ -75,14 +75,14 @@ function toolCallsOf(msg: OpenAIMessage): OpenAIMessage['tool_calls'] {
  */
 export function isFreshUserTurn(msg: OpenAIMessage): boolean {
   if (msg.role !== 'user' || isResumeBridge(msg)) return false;
-  if (typeof msg.content !== 'string') return !isToolImageFollowup(msg);
+  if (typeof msg.content !== 'string') return !isToolImageContent(msg.content);
   return !msg.content.startsWith(TRUNCATION_RECOVERY_PREFIX)
     && !isPersistentNudge(msg.content) && !isHarnessNote(msg.content);
 }
 
 /** Text the user typed after a screenshot round: steering is appended to the tool-image follow-up. */
 function queuedUserText(msg: OpenAIMessage): OpenAIMessage | undefined {
-  if (!isToolImageFollowup(msg) || !Array.isArray(msg.content)) return undefined;
+  if (msg.role !== 'user' || !Array.isArray(msg.content) || !isToolImageContent(msg.content)) return undefined;
   const typed = msg.content.slice(1).flatMap((part) =>
     part.type === 'text' && !isHarnessNote(part.text) ? [part.text] : []);
   return typed.length > 0 ? { role: 'user', content: typed.join('\n\n') } : undefined;

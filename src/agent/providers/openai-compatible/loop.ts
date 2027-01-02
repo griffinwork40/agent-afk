@@ -24,6 +24,7 @@ import type { AccumulatedToolCall } from './translate.js';
 import type { OpenAIContentPart, OpenAIMessage } from './messages.js';
 import { errorMessage } from '../../../utils/errors.js';
 import { tagResultFlags } from '../../journal/index.js';
+import { toolImageLabel } from '../shared/tool-image-label.js';
 
 /**
  * OpenAI function-tool shape. We keep this structurally typed (not pulled
@@ -225,22 +226,6 @@ export function toolResultsToMessages(
 }
 
 /**
- * The whole label of a tool-image follow-up: the two forms built below and the
- * one `journal-adapter.ts` writes on resume. Matched in full because a user can
- * also send an image with text that starts "Image output from".
- */
-const TOOL_IMAGE_LABEL =
-  /^Image output from (?:the `[^`\n]+` tool call \(referenced above\)|\d+ tool calls \([^\n]+\)|tool calls \(referenced above\)):$/;
-
-/** True for a message built by {@link toolImageFollowupMessage}: tool output, not a user turn. */
-export function isToolImageFollowup(msg: OpenAIMessage): boolean {
-  if (msg.role !== 'user' || !Array.isArray(msg.content)) return false;
-  const [label] = msg.content;
-  return label?.type === 'text' && TOOL_IMAGE_LABEL.test(label.text)
-    && msg.content.some((part) => part.type === 'image_url');
-}
-
-/**
  * Build the follow-up `role:'user'` message that carries any tool-result images
  * for the NEXT model call (issue #127). OpenAI tool messages can't hold images
  * (see `toolResultsToMessages`), so an image-producing tool (e.g.
@@ -269,11 +254,7 @@ export function toolImageFollowupMessage(
     }
   }
   if (imageParts.length === 0) return undefined;
-  const label =
-    toolNames.length === 1
-      ? `Image output from the \`${toolNames[0]}\` tool call (referenced above):`
-      : `Image output from ${toolNames.length} tool calls (${toolNames.join(', ')}):`;
-  return { role: 'user', content: [{ type: 'text', text: label }, ...imageParts] };
+  return { role: 'user', content: [{ type: 'text', text: toolImageLabel(toolNames) }, ...imageParts] };
 }
 
 /** Render a short human-friendly summary of a batch of tool calls. */
