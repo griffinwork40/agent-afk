@@ -12,7 +12,7 @@ import { toolImageFollowupMessage } from '../openai-compatible/loop.js';
 import { applyBeforeNextRound } from '../openai-compatible/query/turn-driver.steering.js';
 import type { OpenAIMessage } from '../openai-compatible/messages.js';
 import { COMPACT_IN_TURN_NOTE, COMPACT_SUMMARY_HEADER, runCompactionCore, type CompactionOps } from './compaction.js';
-import { planCompactionCut } from './compaction.boundary.js';
+import { findCompactionBoundary, planCompactionCut } from './compaction.boundary.js';
 import { SOFT_DEADLINE_NOTE } from './soft-deadline.js';
 import { roundDeliveryNotice, WIND_DOWN_NOTE } from './tool-loop-cap.js';
 import { buildVitalsNote } from './vitals.js';
@@ -196,10 +196,62 @@ function suite<M>(w: Wire<M>): void {
       await compact(messages);
       messages.push(w.user('NEXT'), ...rounds(60, 70), w.answer('ok'));
       w.beforeRequest(messages);
-      await compact(messages, 0.5);
+      const before = [...messages];
+      const { result, transcript } = await compact(messages, 0.5);
       expect(messages).toContain(request);
       expect(messages).toContain(correction);
       expect(w.ops.renderMessage(messages[0]!)).toContain(COMPACT_IN_TURN_NOTE);
+      // Only the old summary precedes the carried messages, whether or not
+      // repair put a bridge between them: there is nothing new to summarize.
+      expect(result.compacted).toBe(false);
+      expect(transcript).toBe('');
+      expect(messages).toEqual(before);
+    });
+
+    it('frees a huge message the user cancelled before any reply', async () => {
+      const correction = w.user('short correction');
+      const messages = [w.user('p'.repeat(400_000)), correction, w.answer('ok')];
+      w.beforeRequest(messages);
+      const { result, transcript } = await compact(messages);
+      expect(result.compacted).toBe(true);
+      expect(transcript).toContain('pppp');
+      expect(messages).toHaveLength(4);
+      expect(messages[2]).toBe(correction);
+      expect(w.ops.renderMessage(messages[0]!)).not.toContain(COMPACT_IN_TURN_NOTE);
+    });
+
+    it('frees a huge message cancelled after some tool rounds', async () => {
+      const paste = w.user('p'.repeat(400_000));
+      const correction = w.user('short correction');
+      const messages = [paste, ...rounds(0, 5), correction, ...rounds(5, 10), w.answer('ok')];
+      w.beforeRequest(messages);
+      const { result } = await compact(messages);
+      expect(result.compacted).toBe(true);
+      expect(messages).not.toContain(paste);
+      expect(messages[2]).toBe(correction);
+      expectPaired(w.ids(messages));
+    });
+
+    it('frees cancelled messages that fill the window only together, or beside one huge round', async () => {
+      const correction = w.user('short correction');
+      const several = [w.user('p'.repeat(150_000)), w.user('q'.repeat(150_000)), correction, ...rounds(0, 2)];
+      const besideRound = [w.user('p'.repeat(180_000)), correction, ...w.round(['huge'], 220_000)];
+      for (const messages of [several, besideRound]) {
+        w.beforeRequest(messages);
+        expect((await compact(messages)).result.compacted).toBe(true);
+        expect(messages[2]).toBe(correction);
+        expectPaired(w.ids(messages));
+      }
+    });
+
+    it('still carries a large request that the turn is working on', async () => {
+      const request = w.user('p'.repeat(100_000));
+      const messages = [w.user('hi'), w.answer('hello'), request, ...rounds(0, 60), w.answer('done')];
+      const { result } = await compact(messages);
+      expect(result.compacted).toBe(true);
+      expect(messages[2]).toBe(request);
+      expect(w.ids(messages).length).toBeLessThan(120 / 2);
+      expectPaired(w.ids(messages));
     });
 
     it('never falls back to a cut that drops the request and frees almost nothing', async () => {
@@ -246,12 +298,18 @@ function suite<M>(w: Wire<M>): void {
         for (let step = next(25); step >= 0; step--) {
           const kind = next(8);
           if (kind === 0) messages.push(w.answer('a'), w.user(`u${step}`));
-          else if (kind === 1) messages.push(w.user(`typed ${step}`));
+          else if (kind === 1) messages.push(w.user(`typed ${step}` + 'p'.repeat(next(3) === 0 ? 60_000 : 0)));
           else messages.push(...w.round(Array.from({ length: 1 + next(4) }, () => `c${id++}`), next(5_000)));
         }
         for (const used of [0, 0.5, 0.7, FULL]) {
           const { boundary, pinned } = planCompactionCut(messages, 1 + next(3), w.ops, used, 0.7);
-          if (boundary <= 0) continue;
+          if (boundary <= 0) {
+            // A full window may refuse only when dropping all but the newest turn is no help either.
+            const newest = Math.max(0, findCompactionBoundary(messages, 1, w.ops));
+            const older = messages.slice(0, newest).reduce((sum, m) => sum + w.ops.sizeChars(m), 0);
+            if (used >= 0.7) expect(older).toBeLessThan(8_000);
+            continue;
+          }
           expectPaired(w.ids(messages.slice(boundary)));
           expectPaired(w.ids(messages.slice(0, boundary)));
           const older = messages.slice(0, boundary);

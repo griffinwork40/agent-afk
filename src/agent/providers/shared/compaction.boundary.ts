@@ -131,6 +131,8 @@ export interface CompactionCut<M> {
  * the "compacted" history would still be almost as large. So once the window is
  * at/above `shrinkAtFraction` full and the kept tail would hold more than half
  * of history, cut inside the newest turn instead and keep only its last rounds.
+ * That turn's user messages are carried, unless they are what fills the window
+ * and a newer message can stand without them.
  *
  * Invariant: the cut always lands on a fresh user message or an assistant
  * message. Tool results come after the assistant message that requested them,
@@ -153,22 +155,30 @@ export function planCompactionCut<M>(
   // Below the threshold only whole turns are dropped, except that messages an
   // earlier pass carried stay carried while their turn is still being cut.
   const carries = isFull || summary.includes(COMPACT_IN_TURN_NOTE);
+  const freedBy = (cut: CompactionCut<M>): number =>
+    size(messages.slice(firstNew, cut.boundary)) - size(cut.pinned);
   /** The cut at `boundary`, or `undefined` when it would free too little to be worth a summary. */
   const cutAt = (boundary: number): CompactionCut<M> | undefined => {
     if (boundary <= firstNew) return undefined;
-    const pinned = carries ? userMessagesOfCutTurn(messages, boundary, ops) : [];
-    if (pinned.length === 0) return { boundary, pinned };
-    const freed = size(messages.slice(firstNew, boundary)) - size(pinned);
-    return freed < (isFull ? MIN_IN_TURN_FREED_CHARS : 1) ? undefined : { boundary, pinned };
+    const cut = { boundary, pinned: carries ? userMessagesOfCutTurn(messages, boundary, ops) : [] };
+    return cut.pinned.length > 0 && freedBy(cut) < MIN_IN_TURN_FREED_CHARS ? undefined : cut;
   };
-  const candidates = isFull
-    ? [relieveHeavyTail(messages, base, ops), findCompactionBoundary(messages, 1, ops), base]
-    : [base];
-  for (const boundary of candidates) {
-    const cut = cutAt(boundary);
-    if (cut !== undefined) return cut;
+  const none: CompactionCut<M> = { boundary: Math.min(base, 0), pinned: [] };
+  if (!isFull) return cutAt(base) ?? none;
+
+  const newest = findCompactionBoundary(messages, 1, ops);
+  const cut = cutAt(relieveHeavyTail(messages, base, ops)) ?? cutAt(newest) ?? cutAt(base);
+  // Carrying can itself keep the window full: a huge message cancelled before
+  // the newest one looks like part of the same turn. When carried messages are
+  // why too little is freed, summarize everything before the newest message.
+  const carriedTooMuch = cut === undefined
+    || size(cut.pinned) > size(messages.slice(firstNew)) * MAX_KEPT_TAIL_SHARE;
+  if (carriedTooMuch && newest > firstNew) {
+    const uncarried: CompactionCut<M> = { boundary: newest, pinned: [] };
+    const needed = cut === undefined ? MIN_IN_TURN_FREED_CHARS : freedBy(cut) + 1;
+    if (freedBy(uncarried) >= needed) return uncarried;
   }
-  return { boundary: Math.min(base, 0), pinned: [] };
+  return cut ?? none;
 }
 
 /** Move `base` later when the tail it keeps is too large; `base` when no later cut exists. */
@@ -201,8 +211,8 @@ function relieveHeavyTail<M>(messages: ReadonlyArray<M>, base: number, ops: Comp
  * `boundary` starts a turn. A turn starts at a fresh user message that opens
  * history or follows an assistant message, ignoring bridges. One that follows a
  * tool result was typed while the turn was running, or after an interrupt;
- * history does not tell those apart, and carrying one message too many is
- * harmless.
+ * history does not tell those apart. Carrying one message too many is harmless
+ * unless it is huge, which {@link planCompactionCut} handles.
  */
 function userMessagesOfCutTurn<M>(messages: ReadonlyArray<M>, boundary: number, ops: CompactionOps<M>): M[] {
   const isFresh = (i: number): boolean => {
