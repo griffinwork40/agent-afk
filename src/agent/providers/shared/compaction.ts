@@ -24,12 +24,11 @@
  * passing its existing one-shot as `summarize`. Mirrors the earlier lift of
  * threshold logic into `shared/auto-compact.ts`.
  *
- * Invariant: every provider's `findBoundary` must land the kept tail on a
- * fresh user turn so the synthetic `[user_summary, assistant_ack]` preamble can
- * be prepended without breaking user/assistant alternation, and must never
- * split a tool round (a `tool_use`/`tool_call` and its matching result must
- * travel together). The generic {@link findCompactionBoundary} enforces this by
- * counting only messages for which `ops.isFreshUserTurn` returns true.
+ * Invariant: a cut never splits a tool round (a `tool_use`/`tool_call` and its
+ * matching result travel together), and the tail it keeps can follow the
+ * synthetic `[user_summary, assistant_ack]` preamble. `compaction.boundary.ts`
+ * enforces this by cutting only at a fresh user message or, inside a turn, at
+ * an assistant message with that turn's user messages carried in between.
  *
  * @module agent/providers/shared/compaction
  */
@@ -39,6 +38,17 @@ import type { ProviderCompactResult } from '../../provider.js';
 import { errorMessage } from '../../../utils/errors.js';
 import { withTransientRetry, type RetryInfo } from './transient-retry.js';
 import { capTranscriptForSummarizer } from './compaction.summarizer-input.js';
+import { DEFAULT_COMPACT_SHRINK_THRESHOLD, planCompactionCut } from './compaction.boundary.js';
+
+// Where a pass cuts history lives in a sibling module; re-exported so existing
+// importers resolve unchanged.
+export {
+  DEFAULT_COMPACT_SHRINK_THRESHOLD,
+  IMAGE_SIZE_CHARS,
+  findCompactionBoundary,
+  findCompactionBoundaryAdaptive,
+  planCompactionCut,
+} from './compaction.boundary.js';
 
 // The summarizer prompt, wrapper, output budget, excerpt helper, and input cap
 // live in a sibling module; re-exported so existing importers resolve unchanged.
@@ -59,23 +69,27 @@ export const COMPACT_SUMMARY_HEADER = '[Compacted summary of earlier conversatio
 /** Default acknowledgement the synthetic assistant turn returns. */
 export const COMPACT_ACK_TEXT = 'Acknowledged. Continuing from the summary above.';
 
+/**
+ * Appended to the summary when it covers part of the turn whose user messages
+ * follow it, so the model does not take them for a new request.
+ */
+export const COMPACT_IN_TURN_NOTE =
+  '[The user messages that follow were already being worked on. The summary above includes that work: '
+  + 'continue from it, and do not repeat actions it reports as done.]';
+
+/** Replaces {@link COMPACT_IN_TURN_NOTE} once the user rewinds past those messages. */
+export const COMPACT_WITHDRAWN_NOTE =
+  '[The user withdrew the request that the latest work above belongs to, and will send another. '
+  + 'That work may already have taken effect. Do not continue it unless asked.]';
+
+/** Replaces {@link COMPACT_IN_TURN_NOTE} when the user rewinds past only the later ones. */
+export const COMPACT_PARTLY_WITHDRAWN_NOTE =
+  '[The user messages that follow were already being worked on, but the user withdrew what they sent after them. '
+  + 'The summary above may include those withdrawn instructions and work done for them, which may already have '
+  + 'taken effect. Do not follow or continue them unless asked.]';
+
 /** Wall-clock ceiling for a single summarization call (guardrail). */
 export const DEFAULT_COMPACT_TIMEOUT_MS = 60_000;
-
-/**
- * Default context-window fullness fraction (0–1) at/above which compaction
- * shrinks its keep-window so a "short but full" session can still be summarized.
- *
- * The keep-window is measured in whole turns, not tokens (see
- * {@link findCompactionBoundary}), so a session with only one or two turns whose
- * tool exchanges have filled the window would otherwise report
- * `history-too-short` / `nothing-to-summarize` and reclaim nothing — no matter
- * how full it is. When usage crosses this fraction, {@link
- * findCompactionBoundaryAdaptive} relaxes the keep-window toward 1 turn so the
- * older turn becomes eligible. Overridable per-provider via
- * `AFK_COMPACT_SHRINK_FRACTION`.
- */
-export const DEFAULT_COMPACT_SHRINK_THRESHOLD = 0.7;
 
 /** Default number of trailing fresh-user turns kept uncompacted. */
 export const DEFAULT_COMPACT_KEEP_LAST_TURNS = 2;
@@ -96,15 +110,15 @@ export function readKeepLastN(): number {
 /**
  * Fullness fraction at/above which the keep-window may shrink so a
  * short-but-full session can still be compacted. `AFK_COMPACT_SHRINK_FRACTION`
- * overrides it; values outside (0, 1) exclusive fall back to the default.
+ * overrides it; values outside (0, 1) exclusive fall back to `fallback`.
  */
-export function readShrinkFraction(): number {
+export function readShrinkFraction(fallback: number = DEFAULT_COMPACT_SHRINK_THRESHOLD): number {
   const raw = env.AFK_COMPACT_SHRINK_FRACTION;
   if (raw !== undefined && raw.length > 0) {
     const n = Number.parseFloat(raw);
     if (Number.isFinite(n) && n > 0 && n < 1) return n;
   }
-  return DEFAULT_COMPACT_SHRINK_THRESHOLD;
+  return fallback;
 }
 
 /**
@@ -406,78 +420,21 @@ export interface CompactionOps<M> {
   buildPreamble(summaryText: string): [userSummary: M, assistantAck: M];
   /** Approximate character count of a message's content (for the saved-tokens estimate). */
   countChars(msg: M): number;
-}
-
-/**
- * Locate the index where the kept tail starts. Walk backwards counting fresh
- * user turns; the boundary is the index of the `keepLastN`-th fresh user turn
- * from the end.
- *
- * Returns:
- *   - `-1` when there are fewer than `keepLastN` fresh user turns (caller
- *     treats this as "history too short — no compaction").
- *   - An index `>= 0` otherwise. `messages.slice(boundary)` is the kept tail;
- *     `messages.slice(0, boundary)` is what gets summarized. `0` means the
- *     whole history is within the keep window (nothing older to summarize).
- */
-export function findCompactionBoundary<M>(
-  messages: ReadonlyArray<M>,
-  keepLastN: number,
-  ops: CompactionOps<M>,
-): number {
-  if (keepLastN <= 0) return messages.length;
-  let count = 0;
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const msg = messages[i];
-    if (msg !== undefined && ops.isFreshUserTurn(msg)) {
-      count += 1;
-      if (count === keepLastN) return i;
-    }
-  }
-  return -1;
-}
-
-/**
- * Boundary selection with a token-fullness fallback — the entry point the
- * compaction handlers use instead of {@link findCompactionBoundary} directly.
- *
- * Normally returns `findCompactionBoundary(messages, keepLastN, ops)`. But when
- * that is a no-op (`<= 0`: fewer than `keepLastN` fresh user turns, or nothing
- * older than the keep window) AND the context window is at/above
- * `shrinkAtFraction` full, the keep-window is progressively shrunk toward 1 so
- * an older-but-recent turn becomes eligible to summarize. This is what lets
- * `/compact` (and auto-compaction) reclaim space on a "short but full" session —
- * e.g. two turns whose tool exchanges have filled the window — instead of
- * reporting `history-too-short` / `nothing-to-summarize` and shrinking nothing.
- *
- * Safety: every candidate is still a {@link findCompactionBoundary} result, i.e.
- * a fresh-user-turn index, so the kept tail never *starts* with an orphaned
- * tool_result and the provider's tool_use/tool_result pairing is preserved.
- *
- * A genuinely single-turn session cannot be helped (its one user turn IS the
- * kept tail — shrinking to `keepLastN=1` still lands the boundary at 0); the
- * base no-op boundary is returned unchanged so callers still surface the honest
- * reason. Passing `usedFraction = 0` (unknown usage) also disables the fallback,
- * preserving the legacy turn-count-only behavior.
- */
-export function findCompactionBoundaryAdaptive<M>(
-  messages: ReadonlyArray<M>,
-  keepLastN: number,
-  ops: CompactionOps<M>,
-  usedFraction: number,
-  shrinkAtFraction: number = DEFAULT_COMPACT_SHRINK_THRESHOLD,
-): number {
-  const boundary = findCompactionBoundary(messages, keepLastN, ops);
-  if (boundary > 0) return boundary;
-  if (usedFraction < shrinkAtFraction) return boundary;
-  // Window is (near) full but the turn-count keep-window found nothing older to
-  // summarize. Relax it toward 1 so the newest fresh user turn becomes the kept
-  // tail and everything before it is summarized.
-  for (let n = keepLastN - 1; n >= 1; n--) {
-    const shrunk = findCompactionBoundary(messages, n, ops);
-    if (shrunk > 0) return shrunk;
-  }
-  return boundary;
+  /**
+   * True when `msg` is a real assistant message (not a bridge), i.e. a tool round (or a final
+   * answer) starts here. A kept tail may begin at one without orphaning a tool
+   * result, because every result follows the assistant message that asked for it.
+   */
+  isRoundStart(msg: M): boolean;
+  /** True for a filler message that history repair put between two messages of one role. */
+  isBridge?(msg: M): boolean;
+  /**
+   * User text stored inside a tool-result message, as its own user message.
+   * Omit it when the provider always stores user text separately.
+   */
+  queuedUserText?(msg: M): M | undefined;
+  /** Uncapped size of a message ({@link IMAGE_SIZE_CHARS} per image), for deciding how much a cut frees. */
+  sizeChars(msg: M): number;
 }
 
 /** Render a slice of messages as a plain-text transcript for the summarizer. */
@@ -493,15 +450,21 @@ export function renderTranscript<M>(
 /**
  * Splice in the synthetic preamble. Returns a new array; the caller decides
  * whether to assign it back to the provider's mutable history slot.
+ *
+ * `pinned` holds the user messages of a turn the boundary cuts through (see
+ * {@link planCompactionCut}). They go between the preamble and the tail as the
+ * same objects, and the summary says they are already being worked on.
  */
 export function applyCompaction<M>(
   messages: ReadonlyArray<M>,
   boundary: number,
   summaryText: string,
   ops: CompactionOps<M>,
+  pinned: ReadonlyArray<M> = [],
 ): M[] {
-  const [summary, ack] = ops.buildPreamble(summaryText);
-  return [summary, ack, ...messages.slice(boundary)];
+  const text = pinned.length > 0 ? summaryText + '\n\n' + COMPACT_IN_TURN_NOTE : summaryText;
+  const [summary, ack] = ops.buildPreamble(text);
+  return [summary, ack, ...pinned, ...messages.slice(boundary)];
 }
 
 /**
@@ -637,7 +600,7 @@ export async function runCompactionCore<M>(
   const messagesBefore = messages.length;
   const unchanged = { messagesBefore, messagesAfter: messagesBefore } as const;
 
-  const boundary = findCompactionBoundaryAdaptive(
+  const { boundary, pinned } = planCompactionCut(
     messages,
     keepLastN,
     ops,
@@ -710,8 +673,9 @@ export async function runCompactionCore<M>(
     return { compacted: false, reason: 'empty-summary', ...unchanged };
   }
 
-  const tokensSavedEstimate = estimateTokensSaved(messages, boundary, summary, ops);
-  const newMessages = applyCompaction(messages, boundary, summary, ops);
+  const removed = pinned.length > 0 ? olderSlice.filter((m) => !pinned.includes(m)) : olderSlice;
+  const tokensSavedEstimate = estimateTokensSaved(removed, removed.length, summary, ops);
+  const newMessages = applyCompaction(messages, boundary, summary, ops, pinned);
   // Splice in place so the provider's history reference stays stable.
   messages.splice(0, messages.length, ...newMessages);
   const messagesAfter = messages.length;

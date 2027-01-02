@@ -34,6 +34,8 @@ const fakeOps: CompactionOps<FakeMsg> = {
     { role: 'assistant', text: COMPACT_ACK_TEXT },
   ],
   countChars: (m) => m.text.length,
+  isRoundStart: (m) => m.role === 'assistant',
+  sizeChars: (m) => m.text.length,
 };
 
 function history(): FakeMsg[] {

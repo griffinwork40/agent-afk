@@ -10,6 +10,7 @@ import {
   shouldAutoCompact,
 } from '../../shared/auto-compact.js';
 import { runAnnouncedCompaction } from '../../shared/auto-compact.notice.js';
+import { usageAfterCompaction } from '../../shared/compaction.usage.js';
 import type { ProviderEvent } from '../../../provider.js';
 import { runCompactHistory, type CompactHandlerContext } from './compact-handler.js';
 import { resolveEffectiveMaxOutputTokens } from './model-params.js';
@@ -74,7 +75,7 @@ export async function* autoCompactIfNeeded(
     onResult: (r) => {
       if (r.reason === 'aborted') return;
       noteAutoCompactAttempt(ctx, r.compacted, used);
-      if (r.compacted) ctx.lastUsage = null;
+      ctx.lastUsage = usageAfterCompaction(ctx.lastUsage, r);
     },
   });
   if (ctx.abort.takeRequestsSince(abortMark)) return 'aborted';

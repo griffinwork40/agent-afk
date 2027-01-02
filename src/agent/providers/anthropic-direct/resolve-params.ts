@@ -12,6 +12,7 @@
  */
 
 import type { ContentBlockParam, MessageParam, ThinkingConfigParam } from '@anthropic-ai/sdk/resources';
+import { RESUME_BRIDGE_TEXT } from '../shared/resume-bridge.js';
 import type { AgentConfig, ResumeHistoryTurn } from '../../types/config-types.js';
 import type { EffortLevel, ThinkingConfig } from '../../types/sdk-types.js';
 import { maxOutputTokensFor } from '../../model-limits.js';
@@ -334,7 +335,7 @@ export function resumeHistoryToMessages(history: ResumeHistoryTurn[] | undefined
       // repairRoleAlternation pass in repairOrphanToolUses is the primary guard;
       // this prevents the violation from being constructed in the first place.
       if (assistantBlocks.length > 0 || turn.assistant.length > 0) {
-        messages.push({ role: 'user', content: '[resumed]' });
+        messages.push({ role: 'user', content: RESUME_BRIDGE_TEXT });
       }
     }
 

@@ -49,12 +49,11 @@ import {
 import {
   COMPACT_SUMMARY_MAX_TOKENS,
   readKeepLastN,
-  readShrinkFraction,
-
   runCompactionCore,
   summarizerInputCharBudget,
   wrapTranscriptForSummary,
 } from '../../shared/compaction.js';
+import { shrinkFractionFor } from '../../shared/compaction.usage.js';
 import type { CompactionTrigger } from '../../../trace/types.compaction.js';
 import {
   resolveCrossProviderSummarize,
@@ -217,7 +216,7 @@ export async function compactHistory(
       ops: anthropicCompactionOps,
       keepLastN: readKeepLastN(),
       usedFraction,
-      shrinkAtFraction: readShrinkFraction(),
+      shrinkAtFraction: shrinkFractionFor(state.requestedModel),
       // Budget follows the window of the connection that actually sends the
       // summary (AFK_COMPACT_MODEL may route to another provider, including a
       // chatgpt-oauth binding), not the session model.

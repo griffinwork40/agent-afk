@@ -24,6 +24,7 @@ import type { AccumulatedToolCall } from './translate.js';
 import type { OpenAIContentPart, OpenAIMessage } from './messages.js';
 import { errorMessage } from '../../../utils/errors.js';
 import { tagResultFlags } from '../../journal/index.js';
+import { toolImageLabel } from '../shared/tool-image-label.js';
 
 /**
  * OpenAI function-tool shape. We keep this structurally typed (not pulled
@@ -253,11 +254,7 @@ export function toolImageFollowupMessage(
     }
   }
   if (imageParts.length === 0) return undefined;
-  const label =
-    toolNames.length === 1
-      ? `Image output from the \`${toolNames[0]}\` tool call (referenced above):`
-      : `Image output from ${toolNames.length} tool calls (${toolNames.join(', ')}):`;
-  return { role: 'user', content: [{ type: 'text', text: label }, ...imageParts] };
+  return { role: 'user', content: [{ type: 'text', text: toolImageLabel(toolNames) }, ...imageParts] };
 }
 
 /** Render a short human-friendly summary of a batch of tool calls. */

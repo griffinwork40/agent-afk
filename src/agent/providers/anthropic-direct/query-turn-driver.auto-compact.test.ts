@@ -60,7 +60,9 @@ describe('maybeAutoCompact notices', () => {
         compaction: { phase: 'ended', trigger: 'token_threshold', elapsedMs: 6_000, ...ended } },
     ]);
     expect(compact).toHaveBeenCalledExactlyOnceWith('token_threshold');
-    expect(state.lastUsage).toEqual(compactResult.compacted ? null : usage(150_000));
+    // Cleared tool results come off the record (4 bytes per token); a no-op keeps it.
+    const freed = Math.floor((compactResult.microcompaction?.bytesReclaimed ?? 0) / 4);
+    expect(state.lastUsage?.contextWindowTokens).toBe(compactResult.compacted ? undefined : 150_000 - freed);
     // Cooldown: the same footprint does not try, or announce, again.
     if (!compactResult.compacted) expect(await drain()).toEqual([]);
     expect(compact).toHaveBeenCalledOnce();

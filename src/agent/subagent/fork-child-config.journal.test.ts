@@ -6,7 +6,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as fs from 'node:fs';
 
-vi.mock('../providers/shared/soft-deadline.js', () => ({
+vi.mock('../providers/shared/soft-deadline.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   resolveSoftDeadlineMs: vi.fn().mockReturnValue(0),
 }));
 

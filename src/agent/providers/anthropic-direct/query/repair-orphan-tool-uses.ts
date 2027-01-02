@@ -37,6 +37,7 @@
  */
 
 import type { ContentBlock, ContentBlockParam, MessageParam } from '@anthropic-ai/sdk/resources';
+import { RESUME_BRIDGE_TEXT } from '../../shared/resume-bridge.js';
 
 /**
  * Report describing what `repairOrphanToolUses` changed.
@@ -272,7 +273,7 @@ function repairRoleAlternation(messages: MessageParam[], originalLength: number)
     const bridgeRole = curr.role === 'assistant' ? 'user' : 'assistant';
     const bridge: MessageParam = {
       role: bridgeRole,
-      content: '[resumed]',
+      content: RESUME_BRIDGE_TEXT,
     };
     messages.splice(i + 1, 0, bridge);
     // Original index of `curr` in the pre-repair array.

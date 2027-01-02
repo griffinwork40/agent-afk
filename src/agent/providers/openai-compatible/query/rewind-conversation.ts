@@ -29,6 +29,7 @@ import type {
 import type { OpenAIMessage } from '../messages.js';
 import type { AbortCoordinator } from '../../shared/abort-coordinator.js';
 import { isUserAuthoredTurn, messageText } from '../../../content/user-authored.js';
+import { withdrawRewoundRequest } from '../../shared/compaction.rewind.js';
 import { stripPreamble } from '../../../session/preamble-strip.js';
 
 const PREVIEW_MAX_CHARS = 72;
@@ -91,6 +92,7 @@ export function rewindOpenAIConversation(
   // bridge, jev digest) is not what the user typed: never reload it.
   const reloadText = stripPreamble(messageText(target.content));
   priorTurns.splice(turnIndex);
+  withdrawRewoundRequest(priorTurns);
 
   return {
     rewound: true,
