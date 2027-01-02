@@ -17,14 +17,18 @@ export function Sidebar({
   onToggleCollapse,
   onNewSession,
   starting = false,
-  runningSessionId,
+  queuedCounts,
+  failedSessionId,
 }: {
   onNewSession?: () => void;
   starting?: boolean;
-  runningSessionId?: string | null;
+  /** Messages queued in this tab, per session id. */
+  queuedCounts?: ReadonlyMap<string, number>;
+  /** The open chat, when its newest turn failed: known before the list says so. */
+  failedSessionId?: string | null;
   sessions: SessionSummary[];
   pendingSessionIds: Set<string>;
-  busySessionIds?: Set<string>;
+  busySessionIds?: ReadonlySet<string>;
   selectedSessionId: string | null;
   onSelectSession: (id: string) => void;
   /** Called when user clicks Resume on a readonly session card. */
@@ -109,7 +113,9 @@ export function Sidebar({
                   pendingSessionIds={pendingSessionIds}
                   busySessionIds={busySessionIds}
                   selected={selectedSessionId === s.id}
-                  running={runningSessionId === s.id}
+                  running={busySessionIds?.has(s.id) ?? false}
+                  failed={failedSessionId === s.id || (s.id !== selectedSessionId && s.lastTurnFailed === true)}
+                  queued={queuedCounts?.get(s.id) ?? 0}
                   onSelect={onSelectSession}
                   onResume={onResumeSession}
                 />

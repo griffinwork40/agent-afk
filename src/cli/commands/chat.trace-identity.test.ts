@@ -181,8 +181,11 @@ async function runChat(...args: string[]): Promise<void> {
 
 async function captureJsonOutput(fn: () => Promise<void>): Promise<Record<string, unknown>> {
   const chunks: string[] = [];
-  const spy = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
-    chunks.push(args.map(String).join(' '));
+  const spy = vi.spyOn(process.stdout, 'write').mockImplementation((chunk: unknown, encoding?: unknown, cb?: unknown) => {
+    chunks.push(String(chunk));
+    const done = typeof encoding === 'function' ? encoding : cb;
+    if (typeof done === 'function') setImmediate(() => { (done as () => void)(); });
+    return true;
   });
   try {
     await fn();

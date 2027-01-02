@@ -2,6 +2,7 @@ import { cn } from '@/lib/utils';
 import type { SessionSummary, SessionStatusGroup } from '@/types/api';
 import {
   SessionStatusBadge,
+  activityKnown,
   classifySession,
 } from './session-status-badge';
 import { RotateCcw } from 'lucide-react';
@@ -40,11 +41,17 @@ export function SessionCard({
   onSelect,
   onResume,
   running = false,
+  failed = false,
+  queued = 0,
 }: {
   running?: boolean;
+  /** The newest turn ended in an error. */
+  failed?: boolean;
+  /** Messages queued in this tab for this chat. */
+  queued?: number;
   session: SessionSummary;
   pendingSessionIds: Set<string>;
-  busySessionIds?: Set<string>;
+  busySessionIds?: ReadonlySet<string>;
   selected: boolean;
   onSelect: (id: string) => void;
   /** Called when the Resume button is clicked on a readonly session. */
@@ -77,7 +84,7 @@ export function SessionCard({
           </span>
           <span className="flex shrink-0 items-center gap-1">
             {session.mode === 'attached' && <TerminalBadge />}
-            <SessionStatusBadge status={status} running={running} className="shrink-0" />
+            <SessionStatusBadge status={status} running={running} failed={failed} activityUnknown={!activityKnown(session)} className="shrink-0" />
           </span>
         </div>
 
@@ -96,6 +103,7 @@ export function SessionCard({
               {cwdLabel(session.cwd)}
             </span>
           )}
+          {queued > 0 && <span className="shrink-0">{queued} queued</span>}
           <span className="ml-auto shrink-0 text-foreground/60">
             {session.updatedAt ? relativeTime(session.updatedAt) : ''}
           </span>
