@@ -4,7 +4,7 @@
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 vi.mock('../../utils/debug.js', () => ({ debugLog: vi.fn() }));
@@ -23,11 +23,13 @@ vi.mock('./acp.session.mcp.js', () => ({ connectAcpMcp: async () => undefined })
 
 import { __setAnthropicClientFactory } from '../../agent/providers/anthropic-direct/index.js';
 import { __setOpenAIClientFactory } from '../../agent/providers/openai-compatible/query.js';
+import { CHATGPT_BACKEND_BASE_URL } from '../../agent/providers/openai-compatible/responses-config.js';
 import { resetSlotBindings } from '../../agent/session/model-slots.js';
 import { useTmpAfkHome } from '../../agent/journal/__test-utils__/helpers.js';
 import { anthropicText, openaiText, runTurn, uninstallWire } from '../../agent/session/__test-utils__/model-fallback-wire.js';
 import { applyManagerApiKeyFallback } from '../../agent/tools/child-credential.js';
 import { providerForModel } from '../../agent/providers/index.js';
+import { getJsonConfigPath } from '../../paths.js';
 import { buildAcpSession, closeAcpSession } from './acp.session.js';
 
 useTmpAfkHome();
@@ -51,6 +53,7 @@ afterEach(() => { uninstallWire(); resetSlotBindings(); vi.unstubAllEnvs(); });
 it.each([
   [LOCAL, { baseURL: LOCAL, apiKey: 'local' }],
   ['', { baseURL: undefined, apiKey: 'SYNTHETIC-ANTHROPIC' }],
+  ['https://api.anthropic.com', { baseURL: undefined, apiKey: 'SYNTHETIC-ANTHROPIC' }],
 ])('AFK_LOCAL_BASE_URL=%j', async (baseUrl, expected) => {
   vi.stubEnv('AFK_LOCAL_BASE_URL', baseUrl);
   const handle = await buildAcpSession({ model: MODEL, maxTurns: 10, cwd: process.cwd() });
@@ -82,7 +85,12 @@ it.each(['', OTHER])('refuses a slot whose key belongs to another provider than 
   expect(clients).toEqual([]);
 });
 
-it('does not send a last-resort ChatGPT login to AFK_OPENAI_BASE_URL', async () => {
+it.each([
+  ['gpt-5.5', OTHER, 'local'],
+  ['medium', CHATGPT_BACKEND_BASE_URL, 'SYNTHETIC-LOGIN'], // a tier that names chatgpt-oauth
+])('does not send the ChatGPT login of %s to AFK_OPENAI_BASE_URL', async (model, baseURL, apiKey) => {
+  mkdirSync(dirname(getJsonConfigPath()), { recursive: true });
+  writeFileSync(getJsonConfigPath(), JSON.stringify({ models: { medium: { id: 'gpt-5.5', provider: 'chatgpt-oauth' } } }));
   const home = mkdtempSync(join(tmpdir(), 'acp-endpoint-home-'));
   mkdirSync(join(home, '.codex'));
   writeFileSync(join(home, '.codex', 'auth.json'), JSON.stringify({ auth_mode: 'chatgpt', tokens: { access_token: 'SYNTHETIC-LOGIN' } }));
@@ -95,8 +103,8 @@ it('does not send a last-resort ChatGPT login to AFK_OPENAI_BASE_URL', async () 
     return { responses: { create }, chat: { completions: { create } } };
   }) as never);
   try {
-    const handle = await buildAcpSession({ model: 'gpt-5.5', maxTurns: 10, cwd: process.cwd() });
+    const handle = await buildAcpSession({ model, maxTurns: 10, cwd: process.cwd() });
     try { await runTurn(handle.session, 'synthetic prompt'); } finally { await closeAcpSession(handle); }
   } finally { rmSync(home, { recursive: true, force: true }); }
-  expect(clients.map((c) => ({ baseURL: c['baseURL'], apiKey: c['apiKey'] }))).toEqual([{ baseURL: OTHER, apiKey: 'local' }]);
+  expect(clients.map((c) => ({ baseURL: c['baseURL'], apiKey: c['apiKey'] }))).toEqual([{ baseURL, apiKey }]);
 });

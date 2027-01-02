@@ -10,6 +10,7 @@
 import type { ModelProvider } from '../provider.js';
 import type { WorkspaceStore } from '../workspace/workspace-store.js';
 import type { CanUseTool } from '../types.js';
+import { providerForModel } from '../providers/index.js';
 import { buildComposeNodeProvider } from './nesting.js';
 import { chainCanUseTool } from './nesting.can-use-tool.js';
 import type { AgentModelInput } from '../types/model-types.js';
@@ -63,9 +64,12 @@ export function resolveComposeNodeProvider(
   const { namedAgentAllowedTools, readOnlyBash } = restrictions;
   const canUseTool = chainCanUseTool(restrictions.canUseTool, restrictions.surfaceGate);
   const restricted = canUseTool !== undefined || readOnlyBash === true;
-  // The bare fallback cannot carry a session endpoint, so a node that has one
-  // needs a constructed provider too.
-  if (workspaceStore === undefined && !restricted && openaiBaseUrl === undefined) return {};
+  // The bare fallback cannot carry the OpenAI endpoint, so a node that would use
+  // it needs a constructed provider. Other nodes keep the bare path: a
+  // constructed provider makes memory read-only.
+  const needsEndpoint = openaiBaseUrl !== undefined
+    && providerForModel(typeof nodeModel === 'string' ? nodeModel : undefined) === 'openai-compatible';
+  if (workspaceStore === undefined && !restricted && !needsEndpoint) return {};
   return {
     provider: buildComposeNodeProvider(nodeModel, workspaceStore, {
       openaiBaseUrl,

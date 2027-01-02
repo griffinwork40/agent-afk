@@ -41,6 +41,10 @@ describe('resolveComposeNodeProvider', () => {
     expect(result).not.toHaveProperty('provider');
   });
 
+  it.each(['claude-haiku-5-5', 'grok-4'])('leaves an unrestricted %s node on the bare path: the OpenAI endpoint is not its own', (model) => {
+    expect(resolveComposeNodeProvider(model, undefined, 'http://127.0.0.1:9/v1', {})).toEqual({});
+  });
+
   it('returns a provider when workspace store is present', () => {
     const store = {} as unknown as import('../workspace/workspace-store.js').WorkspaceStore;
     const result = resolveComposeNodeProvider('claude-haiku-5-5', store, undefined, {});

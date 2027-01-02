@@ -367,11 +367,18 @@ describe('a ChatGPT login in ~/.codex/auth.json and no OpenAI key', () => {
     expect(sent[0]).toMatchObject({ baseURL: CHATGPT_BACKEND_BASE_URL, key: 'SYNTHETIC-LOGIN' });
   });
 
-  it('a tier that names chatgpt-oauth keeps its choice', async () => {
+  it.each([
+    [undefined, CHATGPT_BACKEND_BASE_URL, false],
+    [LOCAL, LOCAL, true], // the operator paired this login with this URL
+  ])('a chatgpt-oauth tier with URL %s ignores AFK_OPENAI_BASE_URL', async (baseUrl, expected, custom) => {
     vi.stubEnv('AFK_OPENAI_BASE_URL', OTHER);
-    fallback.tiers = { medium: { id: 'gpt-5.5', provider: 'chatgpt-oauth' } };
-    await createAndSend(newOwner(), 'medium');
-    expect(sent[0]).toMatchObject({ baseURL: OTHER, key: 'SYNTHETIC-LOGIN' });
+    fallback.tiers = { medium: { id: 'gpt-5.5', provider: 'chatgpt-oauth', ...(baseUrl !== undefined ? { baseUrl } : {}) } };
+    const owner = newOwner();
+    const { id } = await owner.create({ model: 'medium' });
+    await turn(owner, id);
+    expect(sent.length).toBeGreaterThan(0);
+    for (const s of sent) expect(s).toMatchObject({ baseURL: expected, key: 'SYNTHETIC-LOGIN' });
+    expect(fast(owner, id).reason === 'custom-endpoint').toBe(custom);
   });
 });
 
@@ -382,6 +389,12 @@ describe('AFK_LOCAL_BASE_URL', () => {
     fallback.model = target;
     expect(await createAndSend(newOwner())).toBeUndefined();
     expect(sent).toEqual([{ wire: 'anthropic', baseURL: LOCAL, key: 'local', model: 'claude-sonnet-4-6' }]);
+  });
+
+  it.each(['https://api.anthropic.com', 'https://api.anthropic.com/'])('%s is Anthropic itself, not a local endpoint', async (url) => {
+    vi.stubEnv('AFK_LOCAL_BASE_URL', url);
+    expect(await createAndSend(newOwner())).toBeUndefined();
+    expect(sent).toEqual([{ wire: 'anthropic', key: ANTHROPIC_KEY, model: 'claude-sonnet-4-6' }]);
   });
 
   it('uses AFK_LOCAL_API_KEY when set', async () => {

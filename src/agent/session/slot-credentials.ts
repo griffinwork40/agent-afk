@@ -30,6 +30,7 @@
  */
 
 import { providerForModel } from '../providers/index.js';
+import { CHATGPT_BACKEND_BASE_URL } from '../providers/openai-compatible/responses-config.js';
 import { normalizeProviderId, type ProviderId } from '../providers/provider-id.js';
 import { sameCredentialFamily } from '../tools/child-credential.js';
 import { slotEndpointPlaceholderKey, xaiSlotNeedsKeyMode } from './slot-endpoint-key.js';
@@ -142,6 +143,8 @@ export function slotDecidesKey(model: string | undefined): boolean {
  *     cloud tier with no per-slot key keeps the resolved credential.
  *   - baseUrl: routed to `config.baseUrl` (Anthropic) or `config.openaiBaseUrl`
  *     (OpenAI) per the resolved provider.
+ *     A `chatgpt-oauth` tier without one goes to ChatGPT itself: its login must
+ *     not follow a global `AFK_OPENAI_BASE_URL` to a gateway.
  *
  * @param config   Session config to mutate (`model` is the input alias/id).
  * @param bindings Optional explicit bindings (tests); defaults to the installed
@@ -179,10 +182,11 @@ export function applySlotCredentials(config: SlotCredentialTarget, bindings?: Mo
   }
 
   const named = providerForModel(config.model, bindings ? { slots: bindings } : undefined);
-  // The provider that will send the request. Both xAI ids build the same one, and
-  // only the named id tells the login from the key.
-  const wire = actual === undefined || sameCredentialFamily(actual, named) ? named : actual;
-  const route = explicitSlotRoute(binding.provider) ?? wire;
+  // Contract: `route` follows the slot, never `actual`. The global key in
+  // `config.apiKey` was resolved for `named`, so the clear below must fire for
+  // that vendor even when the session runs on another one (`--provider`).
+  const route = explicitSlotRoute(binding.provider) ?? named;
+  const wire = actual ?? named;
 
   // A slot bound `provider: 'chatgpt-oauth'` selects the ChatGPT-subscription
   // token for THIS tier ahead of OPENAI_API_KEY / an explicit key — see
@@ -235,6 +239,8 @@ export function applySlotCredentials(config: SlotCredentialTarget, bindings?: Mo
     } else {
       config.baseUrl = binding.baseUrl;
     }
+  } else if (binding.provider === 'chatgpt-oauth') {
+    config.openaiBaseUrl = CHATGPT_BACKEND_BASE_URL;
   } else if (route === 'xai') {
     // Clear stale slot override when switching to an xAI tier without baseUrl.
     config.xaiBaseUrl = undefined;
@@ -245,4 +251,11 @@ export function applySlotCredentials(config: SlotCredentialTarget, bindings?: Mo
   // Cleared when the binding carries no cap so a stale value from a previous
   // slot does not leak onto a new slot after a /model switch.
   config.endpointConcurrency = binding.maxConcurrency;
+}
+
+/** The endpoint an OpenAI-routed `model` uses, given the session's global one. */
+export function openaiEndpointFor(model: string, globalBaseUrl: string | undefined): string | undefined {
+  const target: SlotCredentialTarget = { model, ...(globalBaseUrl ? { openaiBaseUrl: globalBaseUrl } : {}) };
+  applySlotCredentials(target);
+  return target.openaiBaseUrl;
 }

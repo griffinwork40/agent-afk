@@ -83,6 +83,8 @@ per-slot `provider` override set in `afk.config.json`'s `models` block (see
 credential (`~/.codex/auth.json`, written by `codex login` — see
 [ChatGPT-subscription OAuth](/configuration/api-keys#chatgpt-subscription-oauth))
 for **that tier only** — regardless of `OPENAI_API_KEY` / `CODEX_API_KEY`.
+The tier goes to ChatGPT even when `AFK_OPENAI_BASE_URL` is set, unless it has its
+own `baseUrl`.
 
 This lets a ChatGPT-subscription model, a separately-keyed OpenAI model, and
 an Anthropic model coexist in the same session and `/model`-switch between

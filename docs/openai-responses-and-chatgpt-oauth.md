@@ -59,7 +59,7 @@ When no API key resolves and a ChatGPT OAuth bundle is present, AFK:
 - **Not sent to a custom endpoint.** With `AFK_OPENAI_BASE_URL` set and no API
   key, a session sends the placeholder key `local` there instead of the login or
   an API key stored in the same file. A tier with `provider: "chatgpt-oauth"`
-  still sends the login.
+  ignores `AFK_OPENAI_BASE_URL`: it goes to ChatGPT, or to its own `baseUrl`.
 
 ## Precedence summary
 

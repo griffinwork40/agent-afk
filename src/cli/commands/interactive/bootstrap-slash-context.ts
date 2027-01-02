@@ -15,6 +15,7 @@ import type { AgentModelInput } from '../../../agent/types.js';
 import { getDefaultSubagentModel } from '../../../agent/session/default-subagent-model.js';
 import { resolveModelId } from '../../../agent/session/model-resolution.js';
 import { providerForModel } from '../../../agent/providers/index.js';
+import { openaiEndpointFor } from '../../../agent/session/slot-credentials.js';
 import { isCustomOpenAIEndpoint } from '../../../agent/providers/openai-compatible/query/fast-tier-session.js';
 import { isCatalogModelPriorityEligible } from '../../../agent/providers/openai-compatible/models-catalog.js';
 
@@ -96,7 +97,7 @@ export function createReplSlashContext(a: {
       const isOpenAI = family === 'openai-compatible';
       const resolvedModelId = resolveModelId(a.stats.model) ?? model;
       const catalogEligible = isOpenAI ? isCatalogModelPriorityEligible(resolvedModelId) : undefined;
-      const hasCustomEndpoint = isOpenAI ? isCustomOpenAIEndpoint(a.openaiBaseUrl) : a.anthropicBaseUrl !== undefined;
+      const hasCustomEndpoint = isOpenAI ? isCustomOpenAIEndpoint(openaiEndpointFor(model, a.openaiBaseUrl)) : a.anthropicBaseUrl !== undefined;
       return {
         resolvedModelId,
         providerFamily: family,

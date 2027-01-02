@@ -19,7 +19,7 @@ import { resolveModelId } from '../agent/session/model-resolution.js';
 import { getConfiguredFallbackModel } from '../agent/session/fallback-model.js';
 import { resolveBinding, unconfiguredSlotError } from '../agent/session/model-slots.js';
 import { isValidModelArg } from '../agent/session/model-validate.js';
-import { applySlotCredentials, type SlotCredentialTarget } from '../agent/session/slot-credentials.js';
+import { applySlotCredentials, openaiEndpointFor, type SlotCredentialTarget } from '../agent/session/slot-credentials.js';
 import { slotKeyIsForeign } from '../agent/session/slot-key-owner.js';
 import type { AgentSession } from '../agent/session/agent-session.js';
 import { HttpError } from './http-error.js';
@@ -86,7 +86,7 @@ export function webFastModeContext(model: string): FastModeContext {
     resolvedModelId,
     providerFamily,
     hasCustomEndpoint: isOpenAI
-      ? isCustomOpenAIEndpoint(resolveBinding(model).baseUrl ?? (env.AFK_OPENAI_BASE_URL || undefined))
+      ? isCustomOpenAIEndpoint(openaiEndpointFor(model, env.AFK_OPENAI_BASE_URL))
       : endpointOf(model, localBaseUrl()).baseUrl !== undefined,
     executionPath: 'top-level',
     ...(modelEligible !== undefined ? { modelEligible } : {}),

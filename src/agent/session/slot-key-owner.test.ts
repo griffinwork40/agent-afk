@@ -98,16 +98,22 @@ it('OPENAI_BASE_URL, read by the SDK itself, counts as the OpenAI gateway', () =
   expect(target.apiKey).toBe('K');
 });
 
-// The endpoint must land on the field the running provider reads; otherwise the
-// slot's key goes to that vendor's default host.
-it.each([
-  ['', 'anthropic', { baseUrl: URL }],
-  ['anthropic', 'openai-compatible', { openaiBaseUrl: URL }],
-] as const)('AFK_PROVIDER=%j, running on %s: a slot without a provider keeps its key and endpoint together', (pin, actual, endpoint) => {
-  vi.stubEnv('AFK_PROVIDER', pin);
-  setSlotBindings({ ...computeSlotBindings(), medium: { id: 'gpt-4o', apiKey: 'K', baseUrl: URL } });
-  const target: SlotCredentialTarget = { model: 'medium' };
-  applySlotCredentials(target, undefined, actual);
-  expect(target).toMatchObject({ apiKey: 'K', ...endpoint });
-  expect(Object.keys(endpoint)[0] === 'baseUrl' ? target.openaiBaseUrl : target.baseUrl).toBeUndefined();
+// The global key was resolved for the provider the id or AFK_PROVIDER names.
+describe('a keyless slot that names another vendor than the running provider', () => {
+  const anthropic = { name: 'anthropic' } as unknown as ModelProvider;
+  it.each([
+    ['openai', 'claude-opus-5-5'], // AFK_PROVIDER=openai afk i --provider anthropic
+    ['', 'gpt-4o'],
+    ['', 'grok-4'],
+  ])('AFK_PROVIDER=%j, slot %s: that vendor\'s key never reaches Anthropic', (pin, id) => {
+    vi.stubEnv('AFK_PROVIDER', pin);
+    setSlotBindings({ ...computeSlotBindings(), medium: { id } });
+    const { innerConfig } = resolveInner({ model: 'claude-haiku-5-5' } as AgentConfig, 'anthropic', 'medium', {
+      resolveProvider: () => anthropic, resolveApiKey: () => 'OTHER-VENDOR', providerNameForModel: () => 'anthropic',
+    } as never);
+    expect(innerConfig.apiKey).toBeUndefined();
+    const config: AgentConfig = { model: 'medium', apiKey: 'OTHER-VENDOR', provider: anthropic };
+    applyStartupSlotCredentials(config as never);
+    expect(config.apiKey).toBeUndefined();
+  });
 });

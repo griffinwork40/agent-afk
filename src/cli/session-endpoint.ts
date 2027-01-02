@@ -12,6 +12,7 @@
  * @module cli/session-endpoint
  */
 import { env } from '../config/env.js';
+import { classifyEndpoint, OFFICIAL_API_HOSTS } from '../agent/auth/credential-endpoint.js';
 import { providerForModel } from '../agent/providers/index.js';
 import { slotKeyIsForeign } from '../agent/session/slot-key-owner.js';
 import { normalizeOpenAIBaseUrl } from './config.js';
@@ -28,9 +29,13 @@ export interface SessionEndpoint {
   resolveApiKeyForModel: (model: string) => string | undefined;
 }
 
-/** The configured Anthropic-compatible endpoint, or undefined. */
+/**
+ * The configured Anthropic-compatible endpoint, or undefined. Anthropic's own
+ * API is not one: it takes the Anthropic credential, not a placeholder.
+ */
 export function localBaseUrl(): string | undefined {
-  return env.AFK_LOCAL_BASE_URL || undefined;
+  const url = env.AFK_LOCAL_BASE_URL;
+  return url && classifyEndpoint(url, OFFICIAL_API_HOSTS.anthropic) !== 'official' ? url : undefined;
 }
 
 /** Throws, before reading any credential, when the model's slot key belongs to another provider. */
