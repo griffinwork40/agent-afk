@@ -28,6 +28,7 @@ import { renderReceiptMarkdown } from './receipt.render.js';
 import { basename, dirname, join } from 'path';
 import { getReceiptsDir } from '../../paths.js';
 import { env } from '../../config/env.js';
+import { isExplicitlyEnabled } from '../../config/env-helpers.js';
 import type { HookHandler } from '../hooks.js';
 import { parseJsonlLines } from '../../utils/jsonl.js';
 import { SessionCostAccumulator, totalCostFields } from './cost.js';
@@ -389,7 +390,7 @@ export async function writeRunReceipt(
   if (events.length === 0) return null;
 
   const paths = receiptPathsFor(opts.tracePath);
-  const textDisabled = env.AFK_RUN_RECEIPT_TEXT_DISABLED === '1';
+  const textDisabled = isExplicitlyEnabled(env.AFK_RUN_RECEIPT_TEXT_DISABLED);
   const rawRecords = opts.sessionId !== undefined ? readJournalRecords(opts.sessionId) : [];
   // Raw records survive compaction but still contain spilled text references.
   const firstUser = rawRecords.filter((record) => record.kind === 'append')
@@ -436,7 +437,7 @@ export async function writeRunReceipt(
 export const runReceiptSessionEndHook: HookHandler = async (context) => {
   if (context.event !== 'SessionEnd') return {};
   if (isSubagentContext(context)) return {}; // skip subagents
-  if (env.AFK_RUN_RECEIPT_DISABLED === '1') return {};
+  if (isExplicitlyEnabled(env.AFK_RUN_RECEIPT_DISABLED)) return {};
   if (context.tracePath === undefined) return {};
   // Invariant (#4884): one receipt per trace, written from the sealed trace.
   // A `reset` (`/clear`) leaves the trace open for the next conversation, so

@@ -1,5 +1,4 @@
 import { HookBlockedError } from '../../../../utils/errors.js';
-import { debugLog } from '../../../../utils/debug.js';
 import { autoCompactLimitFor } from '../../../model-limits.js';
 import {
   autoCompactCooldownActive,
@@ -77,9 +76,6 @@ export async function* autoCompactIfNeeded(
       if (r.reason === 'aborted') return;
       noteAutoCompactAttempt(ctx, r.compacted, used);
       ctx.lastUsage = usageAfterCompaction(ctx.lastUsage, r);
-      // Emit the skip reason so failures (e.g. 'summarization-failed: …') are
-      // traceable rather than silently swallowed (#5799 item 2).
-      if (!r.compacted && r.reason) debugLog(`[auto-compact] skipped: ${r.reason}`);
     },
   });
   if (ctx.abort.takeRequestsSince(abortMark)) return 'aborted';

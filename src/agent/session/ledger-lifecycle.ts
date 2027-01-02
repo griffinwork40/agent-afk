@@ -12,6 +12,7 @@
  */
 
 import { env } from '../../config/env.js';
+import { isExplicitlyEnabled } from '../../config/env-helpers.js';
 import { sessionLabelFromTracePath } from '../../paths.js';
 import { SessionLedgerWriter } from '../session-ledger.js';
 import type { OutputEvent } from '../types.js';
@@ -66,7 +67,7 @@ export class LedgerLifecycle {
   initialize(ctx: { depth?: number; parentSessionId?: string; cwd?: string }): void {
     this.start = undefined;
     if (ctx.depth !== undefined || ctx.parentSessionId !== undefined) return;
-    if (env.AFK_SESSION_LEDGER_DISABLED === '1') return;
+    if (isExplicitlyEnabled(env.AFK_SESSION_LEDGER_DISABLED)) return;
     const cwd = ctx.cwd ?? process.cwd();
     this.start = { cwd, gitHead: captureGitHead(cwd) };
   }
@@ -75,7 +76,7 @@ export class LedgerLifecycle {
    * Create the ledger writer on first use.
    *
    * Gates (all must pass): top-level session (`depth`/`parentSessionId` unset);
-   * `AFK_SESSION_LEDGER_DISABLED` is not `'1'`; the provider has issued a
+   * `AFK_SESSION_LEDGER_DISABLED` is not on; the provider has issued a
    * session id. One attempt per lifecycle: if the id is unavailable or unsafe
    * the first time, the session runs unledgered — never throws, never retries
    * per-event (the `initAttempted` latch keeps the hot path cheap).
@@ -84,7 +85,7 @@ export class LedgerLifecycle {
     if (this.initAttempted) return;
     this.initAttempted = true;
     if (ctx.depth !== undefined || ctx.parentSessionId !== undefined) return;
-    if (env.AFK_SESSION_LEDGER_DISABLED === '1') return;
+    if (isExplicitlyEnabled(env.AFK_SESSION_LEDGER_DISABLED)) return;
     const id = ctx.sessionId;
     if (!id) return;
     const writer = new SessionLedgerWriter(id);

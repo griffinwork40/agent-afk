@@ -105,8 +105,8 @@ describe('Telegram store ownership', () => {
     expect(stateClose).not.toHaveBeenCalled();
   });
 
-  it('does not create or close workspace when disabled', async () => {
-    vi.stubEnv('AFK_WORKSPACE_DISABLED', '1');
+  it.each(['1', 'true'])('does not create or close workspace when disabled (%s)', async (value) => {
+    vi.stubEnv('AFK_WORKSPACE_DISABLED', value);
     mocks.build.mockImplementation(async (ctx: TelegramSessionBuildContext) => {
       expect(ctx.workspaceStore).toBeUndefined();
       const session = { close: async () => {} } as unknown as AgentSession;

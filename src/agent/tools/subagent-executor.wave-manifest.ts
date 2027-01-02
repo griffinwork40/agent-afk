@@ -10,6 +10,7 @@
 import { buildWaveUnit, createManifest, updateWaveUnit } from '../manifest/write.js';
 import { parseAgentInput } from './subagent/input-parse.js';
 import { env } from '../../config/env.js';
+import { isExplicitlyEnabled } from '../../config/env-helpers.js';
 import type { ToolCall } from './types.js';
 
 export class WaveManifestTracker {
@@ -34,7 +35,7 @@ export class WaveManifestTracker {
     depth: number,
     currentCwd: string | undefined,
   ): void {
-    if (env.AFK_WAVE_MANIFEST_DISABLED === '1') return;
+    if (isExplicitlyEnabled(env.AFK_WAVE_MANIFEST_DISABLED)) return;
     if (calls.length < 2) return;
     // Only root-level sessions write manifests (depth === 0).
     if (depth !== 0) return;

@@ -20,6 +20,10 @@ export interface SessionSummary {
   /** True when `title` is an explicit `/name`: display verbatim (see lib/session-title). */
   titleExplicit?: boolean;
   alive?: boolean;
+  /** A turn is in flight. Absent when the server cannot tell. */
+  busy?: boolean;
+  /** The newest turn ended in an error. Absent when the server cannot tell. */
+  lastTurnFailed?: boolean;
   model?: string;
 }
 

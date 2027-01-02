@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { Composer, clearCommandsCache } from './composer';
 import * as api from '@/lib/api';
 import type { SlashCommand } from '@/types/api';
@@ -245,6 +245,34 @@ describe('Composer control — exit', () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// Tab-order: keyboard route back to transcript (issue #4333)
+// ---------------------------------------------------------------------------
+
+describe('Composer tab-order — Escape idle → onEscapeIdle', () => {
+  it('calls onEscapeIdle when Escape is pressed while not busy', () => {
+    const onEscapeIdle = vi.fn();
+    render(<Composer {...baseProps} isBusy={false} onEscapeIdle={onEscapeIdle} />);
+    const ta = screen.getByRole('textbox');
+    fireEvent.keyDown(ta, { key: 'Escape' });
+    expect(onEscapeIdle).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not call onEscapeIdle when Escape is pressed while busy', () => {
+    const onEscapeIdle = vi.fn();
+    render(<Composer {...baseProps} isBusy={true} onEscapeIdle={onEscapeIdle} />);
+    const ta = screen.getByRole('textbox');
+    fireEvent.keyDown(ta, { key: 'Escape' });
+    expect(onEscapeIdle).not.toHaveBeenCalled();
+  });
+
+  it('does not throw when onEscapeIdle is not provided', () => {
+    render(<Composer {...baseProps} isBusy={false} />);
+    const ta = screen.getByRole('textbox');
+    expect(() => fireEvent.keyDown(ta, { key: 'Escape' })).not.toThrow();
+  });
+});
+
 describe('Composer control — continue', () => {
   it('does nothing extra on continue', async () => {
     const response: CommandResponse = { blocks: [], control: { kind: 'continue' } };
@@ -262,5 +290,175 @@ describe('Composer control — continue', () => {
       expect(calls.length).toBe(2);
     });
     expect(onToast).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Slash-menu Escape behaviour (issue #6160 / blocking finding)
+// ---------------------------------------------------------------------------
+
+describe('Composer slash-menu — Escape closes menu, keeps focus', () => {
+  function setupWithMenu() {
+    // Prime the commands cache so the autocomplete becomes visible on '/'.
+    vi.mocked(api.apiFetch).mockResolvedValue({ commands: [skill('/my-skill')] });
+    const onEscapeIdle = vi.fn();
+    render(<Composer {...baseProps} isBusy={false} onEscapeIdle={onEscapeIdle} />);
+    const ta = screen.getByRole('textbox');
+    return { ta, onEscapeIdle };
+  }
+
+  it('Escape with menu open does NOT call onEscapeIdle', async () => {
+    const { ta, onEscapeIdle } = setupWithMenu();
+    // Type '/' to trigger the autocomplete fetch.
+    fireEvent.change(ta, { target: { value: '/' } });
+    // Wait for the autocomplete list to appear.
+    await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument());
+    // Escape should close the menu, not route to transcript.
+    fireEvent.keyDown(ta, { key: 'Escape' });
+    expect(onEscapeIdle).not.toHaveBeenCalled();
+  });
+
+  it('Escape with menu open hides the menu', async () => {
+    const { ta } = setupWithMenu();
+    fireEvent.change(ta, { target: { value: '/' } });
+    await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument());
+    fireEvent.keyDown(ta, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument());
+  });
+
+  it('second Escape (menu gone, idle) calls onEscapeIdle', async () => {
+    const { ta, onEscapeIdle } = setupWithMenu();
+    fireEvent.change(ta, { target: { value: '/' } });
+    await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument());
+    // First Escape: close menu.
+    fireEvent.keyDown(ta, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument());
+    // Second Escape: now idle, should route to transcript.
+    fireEvent.keyDown(ta, { key: 'Escape' });
+    expect(onEscapeIdle).toHaveBeenCalledTimes(1);
+  });
+
+  it('typing after Escape reopens the menu', async () => {
+    const { ta } = setupWithMenu();
+    fireEvent.change(ta, { target: { value: '/' } });
+    await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument());
+    fireEvent.keyDown(ta, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument());
+    // Typing more characters resets menuDismissed, so the menu should reappear.
+    fireEvent.change(ta, { target: { value: '/m' } });
+    await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument());
+  });
+
+  it('Escape while busy interrupts and does not call onEscapeIdle', async () => {
+    // Route by URL so commands and interrupt mocks do not collide.
+    vi.mocked(api.apiFetch).mockImplementation(async (url: unknown) => {
+      if (String(url).includes('/api/commands')) return { commands: [skill('/my-skill')] };
+      return {};
+    });
+    const onEscapeIdle = vi.fn();
+    render(<Composer {...baseProps} isBusy={true} onEscapeIdle={onEscapeIdle} />);
+    const ta = screen.getByRole('textbox');
+    fireEvent.change(ta, { target: { value: '/' } });
+    // Wait for the listbox so the menu is visible before pressing Escape.
+    await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument(), { timeout: 3000 });
+    // Busy Escape fires interrupt regardless of menu state.
+    fireEvent.keyDown(ta, { key: 'Escape' });
+    expect(onEscapeIdle).not.toHaveBeenCalled();
+    // interrupt() calls apiFetch for /interrupt
+    await waitFor(() => {
+      const calls = vi.mocked(api.apiFetch).mock.calls;
+      expect(calls.some((c) => String(c[0]).includes('/interrupt'))).toBe(true);
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Escape edge cases from the #6160 review
+// ---------------------------------------------------------------------------
+
+describe('Composer IME composition', () => {
+  it('Escape during IME composition does not call onEscapeIdle', () => {
+    const onEscapeIdle = vi.fn();
+    render(<Composer {...baseProps} isBusy={false} onEscapeIdle={onEscapeIdle} />);
+    const ta = screen.getByRole('textbox');
+    // isComposing=true simulates an active IME session.
+    fireEvent.keyDown(ta, { key: 'Escape', isComposing: true });
+    expect(onEscapeIdle).not.toHaveBeenCalled();
+  });
+
+  it('Escape with keyCode 229 (legacy IME sentinel) does not call onEscapeIdle', () => {
+    const onEscapeIdle = vi.fn();
+    render(<Composer {...baseProps} isBusy={false} onEscapeIdle={onEscapeIdle} />);
+    const ta = screen.getByRole('textbox');
+    fireEvent.keyDown(ta, { key: 'Escape', keyCode: 229 });
+    expect(onEscapeIdle).not.toHaveBeenCalled();
+  });
+
+  it('Enter during IME composition does not submit', async () => {
+    vi.mocked(api.apiFetch).mockResolvedValue({});
+    render(<Composer {...baseProps} isBusy={false} />);
+    const ta = screen.getByRole('textbox');
+    fireEvent.change(ta, { target: { value: 'hello' } });
+    fireEvent.keyDown(ta, { key: 'Enter', isComposing: true });
+    // Flush any async submit; none must have started.
+    await act(async () => {});
+    const calls = vi.mocked(api.apiFetch).mock.calls;
+    expect(calls.every((c) => !String(c[0]).includes('/prompt'))).toBe(true);
+  });
+});
+
+describe('Composer slash query ends at any whitespace', () => {
+  it('slash followed by tab shows no listbox (query treated as absent)', async () => {
+    vi.mocked(api.apiFetch).mockResolvedValue({ commands: [skill('/my-skill')] });
+    render(<Composer {...baseProps} isBusy={false} />);
+    const ta = screen.getByRole('textbox');
+    fireEvent.change(ta, { target: { value: '/\t' } });
+    // Commands fetch may complete; the list must not appear because slashQuery is null.
+    await act(async () => {});
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  it('slash followed by newline shows no listbox', async () => {
+    vi.mocked(api.apiFetch).mockResolvedValue({ commands: [skill('/my-skill')] });
+    render(<Composer {...baseProps} isBusy={false} />);
+    const ta = screen.getByRole('textbox');
+    fireEvent.change(ta, { target: { value: '/\n' } });
+    await act(async () => {});
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+});
+
+describe('Composer idle Escape while commands are loading', () => {
+  it('list does not open after focus moves when Escape fired before commands loaded', async () => {
+    // Suspend the fetch so Escape fires while commands are still loading.
+    let resolve!: (v: unknown) => void;
+    vi.mocked(api.apiFetch).mockReturnValue(new Promise((r) => { resolve = r; }) as never);
+    const onEscapeIdle = vi.fn();
+    render(<Composer {...baseProps} isBusy={false} onEscapeIdle={onEscapeIdle} />);
+    const ta = screen.getByRole('textbox');
+    fireEvent.change(ta, { target: { value: '/' } });
+    // Escape before the fetch resolves; onEscapeIdle fires and menu is pre-dismissed.
+    fireEvent.keyDown(ta, { key: 'Escape' });
+    expect(onEscapeIdle).toHaveBeenCalledTimes(1);
+    // Now let the fetch resolve — the list must not appear.
+    await act(async () => { resolve({ commands: [skill('/my-skill')] }); });
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+});
+
+describe('Composer held Escape', () => {
+  it('repeated Escape after menu is closed does not call onEscapeIdle', async () => {
+    vi.mocked(api.apiFetch).mockResolvedValue({ commands: [skill('/my-skill')] });
+    const onEscapeIdle = vi.fn();
+    render(<Composer {...baseProps} isBusy={false} onEscapeIdle={onEscapeIdle} />);
+    const ta = screen.getByRole('textbox');
+    fireEvent.change(ta, { target: { value: '/' } });
+    await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument());
+    // First Escape closes the menu (consumed by autocomplete handler).
+    fireEvent.keyDown(ta, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    // Autorepeat Escape — must not route to transcript.
+    fireEvent.keyDown(ta, { key: 'Escape', repeat: true });
+    expect(onEscapeIdle).not.toHaveBeenCalled();
   });
 });

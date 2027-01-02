@@ -16,6 +16,7 @@ import { buildOneShotJsonOutput } from './chat.json-output.js';
 import { recordTurn } from '../slash/session-stats.js';
 import { jsonDateReplacer } from '../json-date-replacer.js';
 import { writeAndDrain } from './chat.stdin-stream.js';
+import { writeJsonResult } from './chat.machine-stdout.js';
 import { collectFallbackNotice } from './chat.fallback-notice.js';
 import type { AgentSession } from '../../agent/session.js';
 import type { SessionStats } from '../slash/types.js';
@@ -128,7 +129,7 @@ export async function renderTextResponse(params: TextResponseParams): Promise<vo
   }
 
   if (format === 'json') {
-    console.log(JSON.stringify(buildOneShotJsonOutput({
+    await writeJsonResult(buildOneShotJsonOutput({
       sessionModel,
       responseContent: response.content,
       responseTimestamp: response.timestamp,
@@ -137,7 +138,7 @@ export async function renderTextResponse(params: TextResponseParams): Promise<vo
       witnessLabel: receiptSessionLabel,
       tracePath: receiptTracePath,
       modelFallback: fallbackNotice?.fallback,
-    }), null, 2));
+    }));
   } else {
     console.log(palette.heading('\n🤖 Claude:'));
     console.log(renderMarkdownToTerminal(response.content)); // console-ok

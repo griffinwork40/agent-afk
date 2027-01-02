@@ -148,17 +148,35 @@ class ElicitationRouter {
    * with `sessionHandlers` via `installForSession` / `uninstallForSession`.
    */
   private readonly asyncSessionKeys = new Set<string>();
-  private queue: Promise<void> = Promise.resolve();
+  /**
+   * Tails of the serial queues. One shared queue by default, because a terminal
+   * can show one prompt at a time. A surface installed with
+   * `perSessionQueue: true` gets one queue per session id instead.
+   *
+   * Invariant: entries are dropped when their queue drains, so the map never
+   * outgrows the sessions that are waiting right now.
+   */
+  private readonly queues = new Map<string, Promise<void>>();
+  private perSessionQueue = false;
   private queueDepth = 0;
 
-  install(handler: ElicitationHandler, opts?: { asyncHandoff?: boolean }): void {
+  /**
+   * `perSessionQueue: true` is for a surface that can show prompts from several
+   * sessions side by side (the web dashboard). Without it, one unanswered
+   * question holds back every other session in the process. Prompts within one
+   * session still run one at a time, and prompts without a session id share a
+   * queue of their own.
+   */
+  install(handler: ElicitationHandler, opts?: { asyncHandoff?: boolean; perSessionQueue?: boolean }): void {
     this.handler = handler;
     this.handlerIsAsync = opts?.asyncHandoff ?? false;
+    this.perSessionQueue = opts?.perSessionQueue ?? false;
   }
 
   uninstall(): void {
     this.handler = null;
     this.handlerIsAsync = false;
+    this.perSessionQueue = false;
   }
 
   /**
@@ -212,7 +230,7 @@ class ElicitationRouter {
     return this.sessionHandlers.size > 0;
   }
 
-  /** Number of requests currently waiting in (or executing from) the queue. */
+  /** Number of requests currently waiting in (or executing from) the queues. */
   pendingCount(): number {
     return this.queueDepth;
   }
@@ -259,8 +277,9 @@ class ElicitationRouter {
         ? this.asyncSessionKeys.has(options.sessionKey!)
         : this.handlerIsAsync;
 
-    // Chain onto the serial queue; each call waits for all prior calls to finish.
-    this.queue = this.queue.then(async () => {
+    // Chain onto the serial queue; each call waits for all prior calls on it.
+    const lane = this.perSessionQueue ? options.sessionId ?? '' : '';
+    const tail = (this.queues.get(lane) ?? Promise.resolve()).then(async () => {
       try {
         // Re-check abort after waiting in queue
         if (options.signal.aborted) {
@@ -327,6 +346,11 @@ class ElicitationRouter {
         resolveMeta({ result: DECLINE, waitedForHuman: false });
       }
     }).catch(() => {});
+    this.queues.set(lane, tail);
+    // Beside the chain, not in it: cleanup must not delay the next prompt.
+    void tail.then(() => {
+      if (this.queues.get(lane) === tail) this.queues.delete(lane);
+    });
 
     return metaPromise;
   }

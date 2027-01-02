@@ -39,11 +39,19 @@ export class WebElicitationBridge {
   private counter = 0;
   private installed = false;
 
+  /**
+   * `chatIdOf` maps the id a question arrives with to the id clients know the
+   * chat by. They differ after /clear in a resumed chat, where the session
+   * starts over under a new id while the browser keeps the old one.
+   */
+  constructor(private readonly chatIdOf: (sessionId: string) => string = (id) => id) {}
+
   /** Install this bridge as THE process elicitation handler. Idempotent. */
   install(): void {
     if (this.installed) return;
     this.installed = true;
-    elicitationRouter.install((request, options) => this.enqueue(request, options));
+    // Each chat shows its own questions, so one chat's must not hold back another's.
+    elicitationRouter.install((request, options) => this.enqueue(request, options), { perSessionQueue: true });
   }
 
   /** Remove the handler and decline anything still outstanding. */
@@ -89,6 +97,8 @@ export class WebElicitationBridge {
     request: ElicitationRequest,
     options: { signal: AbortSignal },
   ): Promise<ElicitationResult> {
+    // A question that was still in line when the server stopped has no one to ask.
+    if (!this.installed) return Promise.resolve({ action: 'decline' });
     this.counter += 1;
     const id = `el_${this.counter}`;
     // Contract: the router passes `onActive`/`sessionId` at runtime but the
@@ -103,7 +113,7 @@ export class WebElicitationBridge {
         id,
         request,
         createdAt: new Date().toISOString(),
-        ...(extras.sessionId !== undefined ? { sessionId: extras.sessionId } : {}),
+        ...(extras.sessionId !== undefined ? { sessionId: this.chatIdOf(extras.sessionId) } : {}),
       };
       this.waiters.set(id, { resolve, pending });
       this.emit();

@@ -31,7 +31,7 @@ vi.mock('./awareness/presence.js', () => ({
   setPresenceBlocked: vi.fn().mockResolvedValue(undefined),
 }));
 
-import { elicitationRouter } from './elicitation-router.js';
+import { elicitationRouter, type ElicitationHandler } from './elicitation-router.js';
 import { operatorNotify } from './operator-notify.js';
 import { setPresenceBlocked } from './awareness/presence.js';
 
@@ -377,6 +377,63 @@ describe('elicitationRouter', () => {
 
       expect(elicitationRouter.pendingCount()).toBe(0);
     });
+  });
+});
+
+describe('perSessionQueue (surfaces that show several sessions side by side)', () => {
+  afterEach(() => elicitationRouter.uninstall());
+
+  /** Handler that parks every request until the test answers it by session. */
+  function parked() {
+    const open: Array<{ sessionId?: string; answer: () => void }> = [];
+    const handler: ElicitationHandler = (_request, options) => new Promise((resolve) => {
+      open.push({ sessionId: options.sessionId, answer: () => resolve({ action: 'accept' }) });
+    });
+    return { open, handler };
+  }
+  const ask = (sessionId?: string) => elicitationRouter.route(URL_REQUEST, { signal: NO_SIGNAL, ...(sessionId !== undefined ? { sessionId } : {}) });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it('asks a second session at once, but keeps one session in order', async () => {
+    const { open, handler } = parked();
+    elicitationRouter.install(handler, { perSessionQueue: true });
+    const answers = [ask('a'), ask('a'), ask('b')];
+    await settle();
+    expect(open.map((o) => o.sessionId)).toEqual(['a', 'b']);
+    expect(elicitationRouter.pendingCount()).toBe(3);
+    open[1]!.answer(); // b is answered first and must not release a's second question
+    await answers[2];
+    expect(open).toHaveLength(2);
+    open[0]!.answer();
+    await settle();
+    expect(open.map((o) => o.sessionId)).toEqual(['a', 'b', 'a']);
+    open[2]!.answer();
+    await Promise.all(answers);
+    expect(elicitationRouter.pendingCount()).toBe(0);
+  });
+
+  it('keeps prompts without a session id in one queue of their own', async () => {
+    const { open, handler } = parked();
+    elicitationRouter.install(handler, { perSessionQueue: true });
+    const answers = [ask(), ask(), ask('a')];
+    await settle();
+    expect(open.map((o) => o.sessionId)).toEqual([undefined, 'a']);
+    open.forEach((o) => o.answer());
+    await settle();
+    open[2]!.answer();
+    await Promise.all(answers);
+  });
+
+  it('is opt-in: a terminal surface still shows one prompt at a time across sessions', async () => {
+    const { open, handler } = parked();
+    elicitationRouter.install(handler);
+    const answers = [ask('a'), ask('b')];
+    await settle();
+    expect(open.map((o) => o.sessionId)).toEqual(['a']);
+    open[0]!.answer();
+    await settle();
+    open[1]!.answer();
+    await Promise.all(answers);
   });
 });
 

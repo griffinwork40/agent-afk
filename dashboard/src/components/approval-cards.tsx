@@ -3,6 +3,7 @@ import { AlertTriangle, HelpCircle, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { apiFetch, ApiError } from '@/lib/api';
 import { describeFailure } from '@/lib/describe-failure';
+import { approvalType, isQuestion as asksQuestion } from '@/lib/approval-text';
 import type { PendingApproval } from '@/types/api';
 import { ActionButton, CustomAnswerInput, FormInput, MultiChoiceInput, UrlInput } from './approval-card-inputs';
 
@@ -62,7 +63,7 @@ function ApprovalCard({
     }
   };
 
-  const type = request.mode === 'form' || request.mode === 'url' ? request.mode : (request.type ?? 'confirm');
+  const type = approvalType(approval);
   const min = request.questionMin ?? request.min;
   const max = request.questionMax ?? request.max;
   // Contract: confirm answers carry `{ value: boolean }` (see approval-card-inputs.tsx).
@@ -71,7 +72,7 @@ function ApprovalCard({
   // D6: question-type approvals (choice, multi_choice, text, number) use a
   // question-mark icon and a neutral dialog label; only 'confirm' type uses
   // the warning triangle and "Approval required" framing.
-  const isQuestion = type === 'choice' || type === 'multi_choice' || type === 'text' || type === 'number';
+  const isQuestion = asksQuestion(approval);
   const dialogLabel = request.title || (isQuestion ? 'Question' : 'Approval required');
 
   return (
@@ -227,7 +228,10 @@ function ApprovalCard({
   );
 }
 
-/** Stack of pending approval/elicitation cards, sticky above the composer. */
+/**
+ * Pending questions of ONE chat, above its composer: the caller passes only
+ * that chat's. Announcing them is QuestionAnnouncer's job.
+ */
 export function ApprovalCards({ approvals, onDismiss }: ApprovalCardsProps) {
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
 
@@ -239,18 +243,8 @@ export function ApprovalCards({ approvals, onDismiss }: ApprovalCardsProps) {
     onDismiss?.();
   };
 
-  const srLabel = visible.length
-    ? `${visible.every((a) => {
-        const t = a.request.mode === 'form' || a.request.mode === 'url'
-          ? a.request.mode
-          : (a.request.type ?? 'confirm');
-        return t === 'choice' || t === 'multi_choice' || t === 'text' || t === 'number';
-      }) ? 'Question' : 'Approval required'}: ${visible.map((a) => a.request.title || a.request.message || 'Please respond').join('; ')}`
-    : '';
-
   return (
     <div className="flex flex-col gap-2">
-      <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">{srLabel}</p>
       {visible.map((approval) => (
         <ApprovalCard
           key={approval.id}
