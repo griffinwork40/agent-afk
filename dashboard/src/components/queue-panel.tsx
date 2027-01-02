@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowUp, ArrowDown, Pencil, X, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { UseQueueResult, QueueEntry } from '@/hooks/use-queue';
+import { RELOADED_NOTICE, UNCONFIRMED_NOTICE } from '@/lib/queue-storage';
 
 interface QueuePanelProps {
   queue: UseQueueResult;
@@ -31,8 +32,9 @@ export function QueuePanel({ queue }: QueuePanelProps) {
         <QueueRow
           key={entry.id}
           text={entry.text}
-          error={entry.error}
+          error={entry.error ?? (entry.held === 'unconfirmed' ? UNCONFIRMED_NOTICE : entry.held && i === 0 ? RELOADED_NOTICE : undefined)}
           retrying={entry.retrying}
+          calm={entry.error === undefined && entry.held !== undefined}
           onRetry={i === 0 ? retry : undefined}
           isFirst={i === 0}
           isLast={i === entries.length - 1}
@@ -53,6 +55,8 @@ interface QueueRowProps {
   /** Why the last send failed (shown under the row). */
   error?: string;
   retrying?: boolean;
+  /** `error` is a notice that waits for a decision, not a failure. */
+  calm?: boolean;
   onRetry?: () => void;
   isFirst: boolean;
   isLast: boolean;
@@ -66,6 +70,7 @@ function QueueRow({
   text,
   error,
   retrying,
+  calm = false,
   onRetry,
   isFirst,
   isLast,
@@ -106,7 +111,7 @@ function QueueRow({
       className={cn(
         'group flex items-center gap-1.5 rounded-md border border-border/50',
         'bg-secondary/50 px-2 py-1 text-sm animate-fade-in',
-        error && !retrying && 'border-status-failed/60',
+        error && !retrying && !calm && 'border-status-failed/60',
       )}
     >
       {editing ? (
@@ -152,8 +157,8 @@ function QueueRow({
     </div>
     {error && (
       <p
-        role={retrying ? 'status' : 'alert'}
-        className={cn('flex items-center gap-2 px-2 text-xs', retrying ? 'text-muted-foreground' : 'text-status-failed')}
+        role={retrying || calm ? 'status' : 'alert'}
+        className={cn('flex items-center gap-2 px-2 text-xs', retrying || calm ? 'text-muted-foreground' : 'text-status-failed')}
       >
         <span className="min-w-0 flex-1">{error}</span>
         {!retrying && onRetry && (

@@ -44,6 +44,8 @@ function useElapsed(): number {
 }
 
 function phaseLabel(phase: WorkingPhase, toolName?: string): string {
+  // This tool runs for as long as the user takes to answer.
+  if (phase === 'running' && toolName === 'ask_question') return 'Waiting for your answer';
   if (phase === 'running') return toolName ? `Running ${toolName}` : 'Running tool';
   if (phase === 'writing') return 'Writing\u2026';
   return 'Thinking';

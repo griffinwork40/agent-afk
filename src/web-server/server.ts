@@ -162,7 +162,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<We
   const failedAuthLimiter = new FailedAuthLimiter(options.failedAuthWindow, options.failedAuthMax);
   const nonces = new HandoffNonces();
   const owned = options.owned ?? options.owner?.owned ?? new Set<string>();
-  const bridge = new WebElicitationBridge();
+  const bridge = new WebElicitationBridge((id) => options.owner?.chatIdOf?.(id) ?? id);
   bridge.install();
   const choiceBroker = new ChoiceBroker();
   options.owner?.setChoiceCancellation?.((id) => choiceBroker.cancelSession(id));

@@ -11,12 +11,11 @@
  * if Notification.permission === 'granted' — a push notification is sent.
  * The badge is cleared on window focus.
  *
- * Cross-lane note: this hook adds a `useEffect` that mutates `document.title`.
- * The caller in app.tsx (layout lane) gets a one-line wire. The hook keeps
- * the original title in a ref so it can restore it cleanly.
+ * lib/document-title.ts owns the title, so the badge survives a view change.
  */
 
 import { useEffect, useRef } from 'react';
+import { clearTitleBadge, setTitleBadge } from '@/lib/document-title';
 
 const BADGE_PREFIX = '(✓) ';
 
@@ -35,22 +34,11 @@ export function useTabNotification({
   isSelected,
 }: UseTabNotificationOptions): void {
   const prevLiveTurnsRef = useRef(liveTurns);
-  const hasBadgeRef = useRef(false);
-  // Strip any stale badge prefix so a remount after unmount-with-badge doesn't
-  // capture the already-badged title and leak the prefix permanently (B-4).
-  const originalTitleRef = useRef(
-    document.title.startsWith(BADGE_PREFIX)
-      ? document.title.slice(BADGE_PREFIX.length)
-      : document.title
-  );
 
   // Clear badge on focus.
   useEffect(() => {
     function onFocus() {
-      if (hasBadgeRef.current) {
-        document.title = originalTitleRef.current;
-        hasBadgeRef.current = false;
-      }
+      clearTitleBadge(BADGE_PREFIX);
     }
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
@@ -68,13 +56,7 @@ export function useTabNotification({
     if (!document.hidden && isSelected !== false) return;
 
     // Update title badge.
-    if (!hasBadgeRef.current) {
-      originalTitleRef.current = document.title.startsWith(BADGE_PREFIX)
-        ? document.title.slice(BADGE_PREFIX.length)
-        : document.title;
-    }
-    document.title = BADGE_PREFIX + originalTitleRef.current;
-    hasBadgeRef.current = true;
+    setTitleBadge(BADGE_PREFIX);
 
     // Push notification if permission was already granted.
     if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {

@@ -57,6 +57,9 @@ vi.mock('./hooks/use-queue', () => ({
     moveItemDown: vi.fn(),
     removeItem: vi.fn(),
     editItem: vi.fn(),
+    counts: new Map(),
+    sendable: new Set(),
+    reconcile: vi.fn(),
   }),
 }));
 

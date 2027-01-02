@@ -417,6 +417,17 @@ export class SessionOwner {
   }
 
   /**
+   * The id clients know a session by, given the id it uses itself. They differ
+   * after /clear in a resumed session, which starts over under a new id.
+   * An id this owner does not know is returned as it is.
+   */
+  chatIdOf(sessionId: string): string {
+    if (this.sessions.has(sessionId)) return sessionId;
+    for (const [id, session] of this.sessions) if (session.sessionId === sessionId) return id;
+    return sessionId;
+  }
+
+  /**
    * Remove an ended session from all owner maps and close it.
    *
    * Called by `handleWebExit` after the sidecar is persisted and the turn

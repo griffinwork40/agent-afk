@@ -19,7 +19,11 @@ const NAV_MAP: Record<string, string> = {
  *
  * Composer-level shortcuts (handled in composer.tsx, not here, because they
  * need access to the textarea focus state and isBusy):
- *   Escape          — stop a running turn (when composer is focused and busy)
+ *   Escape          — when a turn is running: stop the turn
+ *                     when the slash menu is open: close the menu and keep focus
+ *                     otherwise (idle): move focus to the transcript so keyboard
+ *                     users can scroll; Tab (forward through any controls) returns
+ *                     focus to the composer
  *   Cmd/Ctrl + .    — stop a running turn (anywhere)
  *   ArrowUp         — recall previous prompt (caret on first line)
  *   ArrowDown       — navigate forward through history
@@ -58,7 +62,7 @@ export function ShortcutList() {
     { keys: ['⌘', '2'], description: 'Go to Memory' },
     { keys: ['⌘', '3'], description: 'Go to Schedules' },
     { keys: ['⌘', '4'], description: 'Go to Jobs' },
-    { keys: ['Esc'], description: 'Stop running turn (composer focused)' },
+    { keys: ['Esc'], description: 'Stop running turn; or close slash menu; or move focus to transcript' },
     { keys: ['⌘', '.'], description: 'Stop running turn (anywhere)' },
     { keys: ['↑'], description: 'Recall previous prompt (caret on first line)' },
     { keys: ['↓'], description: 'Navigate forward through prompt history' },

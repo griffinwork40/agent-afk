@@ -39,6 +39,7 @@ import {
 } from '../../agent/trace/receipt.js';
 import { readSessionMeta } from '../../agent/session/session-meta.js';
 import { env } from '../../config/env.js';
+import { isExplicitlyEnabled } from '../../config/env-helpers.js';
 
 // ---------------------------------------------------------------------------
 // Internal helpers
@@ -131,7 +132,7 @@ interface SessionResult {
 }
 
 async function runRegenerate(opts: RegenerateOptions): Promise<void> {
-  if (env.AFK_RUN_RECEIPT_DISABLED === '1') {
+  if (isExplicitlyEnabled(env.AFK_RUN_RECEIPT_DISABLED)) {
     if (opts.json) {
       process.stdout.write(JSON.stringify({ error: 'AFK_RUN_RECEIPT_DISABLED=1; receipts are disabled.' }) + '\n');
     } else {

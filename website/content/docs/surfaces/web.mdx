@@ -65,13 +65,17 @@ Only your OS user can connect: the socket sits in an owner-only directory, and c
 
 The browser uses an authenticated Server-Sent Events stream that replays session events and then tails them live. Reconnects use the last event identifier to avoid replaying already received events.
 
-When a turn is running, **Enter** queues your message in the composer. You can edit, reorder, or remove queued messages; they are sent one at a time as turns finish. The server itself rejects a direct prompt submission to a busy session with HTTP `409`, so API clients must wait rather than assume requests are queued server-side.
+When a turn is running, **Enter** queues your message in the composer. You can edit, reorder, or remove queued messages; they are sent one at a time as turns finish. Each chat keeps its own queue: switch to another chat and the messages wait, then go to the chat you wrote them in. Reloading the tab keeps them too, but each restored message is sent only when you choose **Send now**. Closing the tab drops them. The server itself rejects a direct prompt submission to a busy session with HTTP `409`, so API clients must wait rather than assume requests are queued server-side.
 
 ### Tool approvals
 
-Approval cards let you accept or decline requests raised inside this server process or by an attached terminal REPL. The browser polls the pending-approval endpoint every second. Requests from a daemon or Telegram process do not become controllable here.
+Approval cards let you accept or decline requests raised inside this server process or by an attached terminal REPL. The browser polls the pending-approval endpoint every second. A question is answered in the chat that asked it; from any other chat or view, a bar at the top names the waiting chat and takes you there, and the tab title shows how many are waiting. Requests from a daemon or Telegram process do not become controllable here.
 
 Browser-created sessions use the `permissionMode` from your `afk.config.json`, the same as the REPL (new installs default to `bypassPermissions`). `--bypass-permissions` forces `bypassPermissions` for browser-created sessions regardless of config, which automatically approves tool use; reserve it for a trusted environment.
+
+## Composer keyboard shortcuts
+
+Press **Escape** in the composer while a turn is running to stop it. If the slash command menu is open, **Escape** closes the menu and keeps focus in the composer. Otherwise, **Escape** moves keyboard focus to the transcript so you can scroll it with the arrow and page keys. The composer sits after the transcript in the page, so press **Tab** (forward, through any controls between them) to return focus to the composer.
 
 ## Slash-command autocomplete
 

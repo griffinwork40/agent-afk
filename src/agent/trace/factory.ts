@@ -20,6 +20,7 @@
  */
 
 import { env } from '../../config/env.js';
+import { isExplicitlyEnabled } from '../../config/env-helpers.js';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, existsSync } from 'node:fs';
 import { getTraceDir } from '../../paths.js';
@@ -54,7 +55,7 @@ export interface CreatedTraceWriter {
  * directory, or return `null` when tracing is disabled.
  *
  * Disabled when:
- *   - `AFK_TRACE_DISABLED` env var is set to `'1'` (operator opt-out).
+ *   - `AFK_TRACE_DISABLED` env var is on, for example `1` or `true` (operator opt-out).
  *
  * The writer is lazy: it doesn't create the directory or open the file
  * until the first {@link TraceWriter.write} call. A session that
@@ -85,7 +86,7 @@ function readLastSeq(tracePath: string): number | undefined {
 export function createDefaultTraceWriter(
   options: CreateDefaultTraceWriterOptions = {},
 ): CreatedTraceWriter | null {
-  if (env.AFK_TRACE_DISABLED === '1') return null;
+  if (isExplicitlyEnabled(env.AFK_TRACE_DISABLED)) return null;
 
   const sessionLabel = options.sessionLabel ?? randomUUID();
   const traceDir = getTraceDir(sessionLabel);

@@ -39,6 +39,8 @@ interface ComposerProps {
   /** Called with command output to insert a client-local transcript item. */
   onCommandOutput?: (input: string, response: CommandResponse) => void;
   onCommandStart?: (input: string) => void;
+  /** /clear succeeded for this chat, even if the user has left it since. */
+  onCleared?: () => void;
   /** Called just before this tab sends a prompt (the view re-pins to the bottom). */
   onPromptSent?: () => void;
   /** Called with a toast message (e.g. gated command reason). */
@@ -51,6 +53,12 @@ interface ComposerProps {
   suggestions?: string[];
   /** Welcome-screen suggestion: replaces the draft and focuses (new nonce = re-apply). */
   prefill?: { text: string; nonce: number };
+  /**
+   * Called when the user presses Escape while the session is idle (not busy).
+   * Use to move focus back to the transcript so keyboard users can scroll
+   * without trapping focus in the composer.
+   */
+  onEscapeIdle?: () => void;
 }
 
 /** Cached slash commands — cleared on page focus to pick up new skills. */
@@ -91,8 +99,10 @@ function findCommand(cmds: SlashCommand[], token: string): SlashCommand | undefi
 
 function getSlashQuery(text: string): string | null {
   if (!text.startsWith('/')) return null;
-  const space = text.indexOf(' ');
-  return space === -1 ? text.slice(1) : null; // only before first space
+  // End at any whitespace, not just ' ': SlashAutocomplete trims its query, so
+  // '/\t' would show a list that onKeyDown counts as empty and cannot close.
+  const ws = text.search(/\s/);
+  return ws === -1 ? text.slice(1) : null; // only before first whitespace
 }
 
 /** Main prompt composer — textarea + send/stop controls. */
@@ -105,18 +115,26 @@ export function Composer({
   currentModel,
   onCommandOutput,
   onCommandStart,
+  onCleared,
   onPromptSent,
   onToast,
   onNavigate,
   onSessionEnded,
   suggestions,
   prefill,
+  onEscapeIdle,
 }: ComposerProps) {
   const draft = useComposerDraft(sessionId);
   const [text, setText] = useState(() => draft.load());
   const [submitting, setSubmitting] = useState(false);
   const [commands, setCommands] = useState<SlashCommand[]>([]);
   const [acActiveIdx, setAcActiveIdx] = useState(0);
+  /**
+   * Invariant: menuDismissed is true only while the text still matches a slash
+   * query and the user has explicitly pressed Escape to close the menu. Any
+   * text change resets it to false so the menu can reopen naturally.
+   */
+  const [menuDismissed, setMenuDismissed] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const lifetimeRef = useRef({ active: true });
   const history = useComposerHistory(sessionId);
@@ -154,7 +172,9 @@ export function Composer({
   // A closed modal (e.g. the /model picker) hands focus back once enabled.
   useComposerFocusRequest(textareaRef, !disabled && !submitting);
   const slashQuery = getSlashQuery(text);
-  const acVisible = slashQuery !== null && (commands?.length ?? 0) > 0;
+  // Reset the dismissed flag whenever the text changes so typing reopens the menu.
+  useEffect(() => { setMenuDismissed(false); }, [text]);
+  const acVisible = slashQuery !== null && (commands?.length ?? 0) > 0 && !menuDismissed;
   const acFiltered = acVisible
     ? commands
         .filter((c) => slashCommandMatchesQuery(c.name, slashQuery))
@@ -221,13 +241,16 @@ export function Composer({
       `/api/sessions/${sessionId}/commands`,
       { method: 'POST', body: JSON.stringify({ input }) },
     );
+    // The conversation is gone whether or not the user stayed to watch, so its
+    // queued messages must go too. Everything else belongs to the open chat.
+    if (response.control.kind === 'clear') onCleared?.();
     // Navigating away must not clear the newly selected session/queue when a
     // delayed response from the old composer eventually arrives.
     if (!lifetime.active) return false;
     onCommandOutput?.(input, response);
     if (response.session?.model) onModelSelect?.(response.session.model);
     return handleControl(response.control, input, depth);
-  }, [sessionId, onCommandStart, onCommandOutput, onModelSelect, handleControl]);
+  }, [sessionId, onCommandStart, onCleared, onCommandOutput, onModelSelect, handleControl]);
 
   const selectModel = useCallback(async (modelId: string) => {
     if (disabled || submitting || isBusy || modelId === currentModel) return;
@@ -334,7 +357,12 @@ export function Composer({
 
   const onKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {
-      // Escape while busy → interrupt.
+      // Keys pressed during IME composition belong to the IME: Escape cancels
+      // the candidate and Enter accepts it. keyCode 229 covers browsers that
+      // report the key without isComposing.
+      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+
+      // Escape while busy → interrupt (highest priority).
       if (e.key === 'Escape' && isBusy) {
         e.preventDefault();
         void interrupt();
@@ -348,6 +376,9 @@ export function Composer({
         return;
       }
 
+      // Autocomplete keyboard handling runs before the idle-Escape route so
+      // Escape with the menu open closes the menu and keeps composer focus,
+      // rather than routing focus to the transcript while the menu stays open.
       const consumed = handleAutocompleteKey(
         e,
         acVisible,
@@ -358,10 +389,22 @@ export function Composer({
           const cmd = acFiltered[idx];
           if (cmd) selectCommand(cmd.name);
         },
-        () => setText((t) => t),
+        () => { setMenuDismissed(true); textareaRef.current?.focus(); },
         isActiveSuggestionExact(text, acFiltered[acActiveIdx]?.name),
       );
       if (consumed) { e.preventDefault(); return; }
+
+      // Escape while idle (no menu, not busy) → move focus to the transcript
+      // so keyboard users can scroll without being stranded in the composer.
+      // Autorepeat is ignored so holding Escape to close the menu stops there.
+      // Dismissing here keeps a still-loading command list from opening behind
+      // the transcript once focus has moved.
+      if (e.key === 'Escape' && !isBusy && !e.repeat && onEscapeIdle) {
+        if (slashQuery !== null) setMenuDismissed(true);
+        e.preventDefault();
+        onEscapeIdle();
+        return;
+      }
 
       // Up/down arrow — history navigation (when autocomplete is not visible).
       if (!acVisible && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
@@ -395,7 +438,7 @@ export function Composer({
       }
     },
     [acVisible, acFiltered, acActiveIdx, selectCommand, submit, isBusy, text, queue,
-     interrupt, history, draft],
+     interrupt, history, draft, onEscapeIdle, slashQuery],
   );
 
   /** Insert text at the current cursor position. */

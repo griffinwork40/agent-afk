@@ -12,6 +12,7 @@
 import type { ScheduledTask } from '../../agent/daemon/triggers.js';
 import type { CliConfig } from '../config/types.js';
 import type { EnvObject } from '../../config/env.js';
+import { isExplicitlyEnabled } from '../../config/env-helpers.js';
 
 // ---------------------------------------------------------------------------
 // worktree-prune
@@ -78,13 +79,13 @@ export function appendBuiltinTasks(
 ): { worktreePruneCron: string; toolHealthCron: string; worktreePruneEnabled: boolean; toolHealthEnabled: boolean } {
   const worktreePruneConfig = config.daemon?.worktreePrune;
   const worktreePruneEnabled =
-    env.AFK_WORKTREE_PRUNE_DISABLE !== '1' && worktreePruneConfig?.enabled !== false;
+    !isExplicitlyEnabled(env.AFK_WORKTREE_PRUNE_DISABLE) && worktreePruneConfig?.enabled !== false;
   const worktreePruneCron = worktreePruneConfig?.cron ?? '0 4 * * *';
   if (worktreePruneEnabled) tasks.push(buildWorktreePruneTask(worktreePruneCron));
 
   const toolHealthConfig = config.daemon?.toolHealth;
   const toolHealthEnabled =
-    env.AFK_TOOL_HEALTH_DISABLE !== '1' && toolHealthConfig?.enabled !== false;
+    !isExplicitlyEnabled(env.AFK_TOOL_HEALTH_DISABLE) && toolHealthConfig?.enabled !== false;
   const toolHealthCron = toolHealthConfig?.cron ?? '17 * * * *';
   if (toolHealthEnabled) tasks.push(buildToolHealthTask(toolHealthCron));
 
