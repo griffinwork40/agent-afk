@@ -87,6 +87,7 @@ vi.mock('./chat.fallback-notice.js', () => ({
 import { renderTextResponse, runStreamJsonPath } from './chat.response-output.js';
 import { collectFallbackNotice } from './chat.fallback-notice.js';
 import { buildOneShotJsonOutput } from './chat.json-output.js';
+import { writeAndDrain } from './chat.stdin-stream.js';
 import type {
   TextResponseParams,
   StreamJsonPathParams,
@@ -312,7 +313,7 @@ describe('renderTextResponse', () => {
       text: 'opus hit its limit.',
       fallback,
     });
-    const consoleSpy = vi.spyOn(console, 'log');
+    vi.mocked(writeAndDrain).mockClear();
     const params = makeParams({ format: 'json' });
 
     await renderTextResponse(params);
@@ -322,7 +323,7 @@ describe('renderTextResponse', () => {
       expect.objectContaining({ modelFallback: fallback }),
     );
     // The printed JSON (from our mock) includes the fallback fields
-    const printed = consoleSpy.mock.calls.flat().join('\n');
+    const printed = vi.mocked(writeAndDrain).mock.calls.map(([, chunk]) => chunk).join('');
     expect(printed).toContain('sonnet');
     expect(printed).toContain('modelFallback');
   });
