@@ -454,18 +454,8 @@ export function Composer({
   }, []);
 
   return (
-    <>
-      {/* Gradient fade — blends scroll content into the frosted composer */}
-      <div className="pointer-events-none h-8 bg-gradient-to-t from-background/80 to-transparent" />
-      <div
-        className={cn(
-          'relative flex flex-col gap-2',
-          'border-t border-border/50 px-4 py-3',
-          'backdrop-blur-xl bg-background/80',
-          'shadow-[0_-4px_16px_-4px_rgba(0,0,0,0.1)]',
-          disabled && 'opacity-50',
-        )}
-      >
+    <div className="afk-measure pb-3 pt-1 md:pb-4">
+      <div className="afk-tray relative flex flex-col gap-2 p-2">
         {queue && <QueuePanel queue={queue} />}
         {/* Suggestion chips from layout lane (additive prop). */}
         {suggestions && suggestions.length > 0 && !text && !isBusy && (
@@ -476,8 +466,8 @@ export function Composer({
                 type="button"
                 onClick={() => void submit(s)}
                 className={cn(
-                  'rounded-full border border-border px-2.5 py-0.5 text-xs',
-                  'text-muted-foreground hover:text-foreground hover:bg-secondary',
+                  'tap rounded-full border border-input px-3 py-1 text-xs font-medium',
+                  'text-foreground hover:bg-secondary',
                   'transition-colors',
                 )}
               >
@@ -496,34 +486,16 @@ export function Composer({
          * Invariant: exactly ONE textarea exists in the DOM at all times —
          * one source of truth for value, focus, history, and draft state.
          *
-         * Layout strategy (CSS only, no JS breakpoint detection):
-         *   Mobile (<sm / 640 px): two-row grid.
-         *     Row 1: [textarea] [send/stop]   — textarea fills available width.
-         *     Row 2: [toolbar (@ + model)]    — spans full width below.
-         *   Desktop (sm+): single row.
-         *     [toolbar] [textarea] [send/stop] — toolbar shrinks, textarea fills.
-         *
-         * grid-template-areas drives the reorder so the textarea DOM node is
-         * declared once and CSS places it in the right cell per breakpoint.
-         * On 390 px: total width 390 − (2×16 px padding) − (2 px border) − 8 px gap
-         *            − 36 px button = ~312 px for textarea → well above 200 px floor.
+         * The pane width controls the grid. Narrow panes give the input
+         * a full row above the toolbar and send/stop button.
          */}
-        <div
-          className={cn(
-            // Mobile: 2-row grid. "ta" area top-left, "btn" top-right, "bar" bottom span-2.
-            'grid gap-x-2 gap-y-1.5',
-            '[grid-template-areas:"ta_btn"_"bar_bar"]',
-            '[grid-template-columns:1fr_auto]',
-            // sm+: single row. "bar" left, "ta" middle, "btn" right.
-            'sm:[grid-template-areas:"bar_ta_btn"]',
-            'sm:[grid-template-columns:auto_1fr_auto]',
-          )}
-        >
+        <div className="afk-writing-grid grid items-center gap-x-2 gap-y-1">
           {/* Textarea — grid area "ta" */}
           <textarea
             ref={textareaRef}
             rows={1}
             data-testid="composer-textarea"
+            aria-label="Message"
             value={text}
             disabled={disabled || submitting}
             onChange={(e) => setText(e.target.value)}
@@ -536,11 +508,9 @@ export function Composer({
                   : 'Send a message… (/ for commands)'
             }
             className={cn(
-              '[grid-area:ta] self-end',
-              'w-full resize-none rounded-xl border border-input bg-background',
-              'px-3 py-2 text-sm leading-5 shadow-sm',
+              '[grid-area:ta] min-w-0 w-full resize-none border-0 bg-transparent',
+              'px-2 py-2 text-base leading-6',
               'placeholder:text-muted-foreground',
-              'focus:outline-none focus:ring-2 focus:ring-ring',
               'disabled:cursor-not-allowed',
             )}
           />
@@ -550,7 +520,7 @@ export function Composer({
             <button
               onClick={() => void interrupt()}
               title="Stop (Esc or ⌘.)"
-              className="[grid-area:btn] self-end shrink-0 flex items-center justify-center h-9 w-9 rounded-lg bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-colors"
+              className="tap afk-press [grid-area:btn] self-end shrink-0 flex items-center justify-center size-10 rounded-full bg-destructive text-destructive-foreground hover:brightness-110"
             >
               <Square className="h-4 w-4 fill-current" />
             </button>
@@ -560,9 +530,9 @@ export function Composer({
               disabled={!text.trim() || submitting || disabled}
               title="Send"
               className={cn(
-                '[grid-area:btn] self-end shrink-0 flex items-center justify-center h-9 w-9 rounded-lg',
-                'bg-primary text-primary-foreground hover:bg-primary/90 transition-colors',
-                'disabled:opacity-40 disabled:cursor-not-allowed',
+                'tap afk-press [grid-area:btn] self-end shrink-0 flex items-center justify-center size-10 rounded-full',
+                'bg-primary text-primary-foreground hover:brightness-110',
+                'disabled:bg-secondary disabled:text-muted-foreground disabled:cursor-not-allowed disabled:hover:brightness-100',
               )}
             >
               <Send className="h-4 w-4" />
@@ -570,7 +540,7 @@ export function Composer({
           )}
 
           {/* Toolbar (@-file + model selector) — grid area "bar" */}
-          <div className="[grid-area:bar] flex shrink-0 items-center gap-1 self-end">
+          <div className="afk-toolbar [grid-area:bar] flex min-w-0 items-center gap-1">
             <AtFilePopover onInsert={insertAtCursor} />
             {onModelSelect && (
               <ModelSelector
@@ -582,6 +552,6 @@ export function Composer({
           </div>
         </div>
       </div>
-    </>
+    </div>
   );
 }

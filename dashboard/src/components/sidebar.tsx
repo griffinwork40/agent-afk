@@ -1,8 +1,15 @@
-import { cn } from '@/lib/utils';
-import type { SessionSummary } from '@/types/api';
-import { SessionCard } from './session-card';
-import { Plus, PanelLeftClose, PanelLeft } from 'lucide-react';
+import { PanelLeft, PanelLeftClose, Plus } from 'lucide-react';
 import { listNavItems } from '@/lib/nav-registry';
+import { cn } from '@/lib/utils';
+import type { SessionStatusGroup, SessionSummary } from '@/types/api';
+import { SessionCard } from './session-card';
+import { classifySession } from './session-status-badge';
+
+const groups = [
+  { status: 'needs-input', heading: 'Waiting' },
+  { status: 'active', heading: 'Live' },
+  { status: 'completed', heading: 'Earlier' },
+] as const;
 
 export function Sidebar({
   sessions,
@@ -34,90 +41,109 @@ export function Sidebar({
   collapsed: boolean;
   onToggleCollapse: () => void;
 }) {
+  const toggleLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+  const ToggleIcon = collapsed ? PanelLeft : PanelLeftClose;
+  const showSessions = activeNav === 'sessions' && !collapsed;
+  const byStatus: Record<SessionStatusGroup, SessionSummary[]> = {
+    'needs-input': [], active: [], completed: [],
+  };
+  if (showSessions) {
+    for (const session of sessions) {
+      byStatus[classifySession(session, pendingSessionIds, busySessionIds)].push(session);
+    }
+  }
+
   return (
     <aside
+      aria-label="Workspace"
       className={cn(
-        'flex h-full shrink-0 flex-col border-r bg-card transition-[width] duration-200',
-        collapsed ? 'w-72 md:w-14' : 'w-72',
-        'max-w-[85vw]',
+        'flex h-full max-w-[85vw] shrink-0 flex-col overflow-y-auto bg-sidebar motion-safe:transition-[width] duration-200 ease-soft',
+        collapsed ? 'w-16' : 'w-72',
       )}
     >
-      {/* Header */}
-      <div className="flex h-12 items-center justify-between border-b px-3">
+      <div className={cn('flex h-16 shrink-0 items-center', collapsed ? 'justify-center' : 'justify-between px-4')}>
         {!collapsed && (
-          <div className="flex items-center gap-2">
-            <img src="/brand-mark.svg" alt="AFK" width={24} height={24} />
-            <span className="text-sm font-semibold tracking-tight">AFK</span>
+          <div className="flex items-center gap-2.5">
+            <img src="/brand-mark.svg" alt="" width={28} height={28} />
+            <span className="afk-display text-xl">AFK</span>
           </div>
         )}
         <button
+          type="button"
           onClick={onToggleCollapse}
-          className="hidden rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground md:block"
-          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          className="tap afk-press hidden size-11 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground md:inline-flex"
+          title={toggleLabel}
+          aria-label={toggleLabel}
+          aria-expanded={!collapsed}
         >
-          {collapsed ? (
-            <PanelLeft className="size-4" />
-          ) : (
-            <PanelLeftClose className="size-4" />
-          )}
+          <ToggleIcon className="size-4.5" aria-hidden="true" />
         </button>
       </div>
 
       {onNewSession && (
-        <button onClick={onNewSession} disabled={starting} title="Start a new chat"
-          className="mx-2 mt-3 flex min-h-10 items-center justify-center gap-2 rounded-lg bg-brand px-2 text-sm font-medium text-primary-foreground disabled:opacity-60">
-          <Plus className="size-4 shrink-0" />
-          {!collapsed && (starting ? 'Starting…' : 'New chat')}
+        <button
+          type="button"
+          onClick={onNewSession}
+          disabled={starting}
+          title="Start a new chat"
+          className={cn(
+            'tap afk-press flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-brand text-sm font-semibold text-primary-foreground shadow-sm hover:shadow-md disabled:cursor-wait',
+            collapsed ? 'mx-2.5' : 'mx-3',
+          )}
+        >
+          <Plus className="size-4.5 shrink-0" aria-hidden="true" />
+          <span className={collapsed ? 'sr-only' : undefined}>{starting ? 'Starting…' : 'New chat'}</span>
         </button>
       )}
 
-      {/* Navigation */}
-      <nav className="flex flex-col gap-0.5 p-2">
+      <nav aria-label="Views" className={cn('grid shrink-0 gap-1 py-3', collapsed ? 'px-2.5' : 'grid-cols-2 px-3')}>
         {listNavItems().map((item) => (
           <button
+            type="button"
             key={item.id}
             onClick={() => onNavChange(item.id)}
             className={cn(
-              'flex items-center gap-2 rounded-md px-2.5 py-1.5 text-sm transition-colors',
+              'tap afk-press relative flex min-h-11 min-w-0 items-center gap-2 rounded-xl border text-left text-sm',
+              collapsed ? 'justify-center' : 'px-2.5',
               activeNav === item.id
-                ? 'bg-accent text-accent-foreground font-medium'
-                : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
+                ? 'border-border bg-card font-semibold text-foreground shadow-sm before:absolute before:inset-y-3 before:left-0 before:w-0.75 before:rounded-full before:bg-brand forced-colors:underline'
+                : 'border-transparent text-muted-foreground hover:bg-accent hover:text-foreground',
             )}
             title={collapsed ? item.label : undefined}
             aria-label={item.label}
             aria-current={activeNav === item.id ? 'page' : undefined}
           >
-            <item.icon className="size-4" aria-hidden="true" />
-            {!collapsed && <span>{item.label}</span>}
+            <item.icon className={cn('size-4 shrink-0', activeNav === item.id && 'text-brand')} aria-hidden="true" />
+            {!collapsed && <span className="wrap-anywhere">{item.label}</span>}
           </button>
         ))}
       </nav>
 
-      {/* Session list (visible only on Sessions nav + not collapsed) */}
-      {activeNav === 'sessions' && !collapsed && (
-        <div className="flex-1 overflow-y-auto border-t px-2 py-2">
-          {sessions.length === 0 ? (
-            <p className="px-2 py-4 text-center text-xs text-muted-foreground">
-              No sessions found
-            </p>
-          ) : (
-            <div className="flex flex-col gap-0.5">
-              {sessions.map((s) => (
-                <SessionCard
-                  key={s.id}
-                  session={s}
-                  pendingSessionIds={pendingSessionIds}
-                  busySessionIds={busySessionIds}
-                  selected={selectedSessionId === s.id}
-                  running={runningSessionId === s.id}
-                  onSelect={onSelectSession}
-                  onResume={onResumeSession}
-                />
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+      {showSessions && (sessions.length === 0 ? (
+        <p className="px-3 py-6 text-center text-sm text-muted-foreground">No sessions found</p>
+      ) : (
+        // Keep a single sibling list: moving between groups must not remount a focused card.
+        <ul aria-label="Sessions" className="afk-scroll min-h-24 flex-1 scroll-py-2 overflow-y-auto overscroll-contain px-3 pb-3">
+          {groups.flatMap(({ status, heading }) => byStatus[status].map((session, index) => (
+            <li key={session.id} className="pt-0.5">
+              {index === 0 && (
+                <h2 className="afk-eyebrow flex items-center gap-3 px-3 pt-2 pb-1.5 after:h-px after:flex-1 after:bg-border">
+                  {heading}
+                </h2>
+              )}
+              <SessionCard
+                session={session}
+                pendingSessionIds={pendingSessionIds}
+                busySessionIds={busySessionIds}
+                selected={selectedSessionId === session.id}
+                running={runningSessionId === session.id}
+                onSelect={onSelectSession}
+                onResume={onResumeSession}
+              />
+            </li>
+          )))}
+        </ul>
+      ))}
     </aside>
   );
 }

@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { cn } from '@/lib/utils';
 import type { SessionSummary, SessionStatusGroup } from '@/types/api';
 import {
@@ -50,6 +51,7 @@ export function SessionCard({
   /** Called when the Resume button is clicked on a readonly session. */
   onResume?: (sessionId: string) => void;
 }) {
+  const titleId = useId();
   const status: SessionStatusGroup = classifySession(session, pendingSessionIds, busySessionIds);
   // A live session with no title has not run its first turn yet (its title
   // comes from the first user message in the ledger), so it is "new", not
@@ -59,65 +61,56 @@ export function SessionCard({
   return (
     <div
       className={cn(
-        'group flex w-full flex-col gap-1.5 rounded-lg border p-3 text-left transition-colors',
-        'hover:bg-accent/50',
-        selected
-          ? 'border-brand/50 bg-brand/5'
-          : 'border-transparent',
+        'group relative flex w-full flex-wrap items-center rounded-xl border transition-colors focus-within:z-10',
+        selected ? 'border-border bg-card shadow-sm' : 'border-transparent hover:bg-secondary',
       )}
     >
+      {selected && <span aria-hidden="true" className="pointer-events-none absolute inset-y-3 left-0 w-0.75 rounded-full bg-brand" />}
       <button
+        type="button"
         onClick={() => onSelect(session.id)}
-        className="flex w-full flex-col gap-1.5 text-left"
+        aria-current={selected ? 'true' : undefined}
+        className="flex min-h-14 min-w-0 grow basis-36 flex-col justify-center gap-1 rounded-xl px-3 py-2 text-left"
       >
-        {/* Title row */}
-        <div className="flex items-start justify-between gap-2">
-          <span className="line-clamp-2 text-sm font-medium leading-snug">
-            {title}
-          </span>
-          <span className="flex shrink-0 items-center gap-1">
-            {session.mode === 'attached' && <TerminalBadge />}
-            <SessionStatusBadge status={status} running={running} className="shrink-0" />
-          </span>
-        </div>
-
-        {/* Meta row
-            P1-9: chip uses text-foreground/70 on bg-muted so contrast ≥ 4.5:1
-            (was text-muted-foreground #7e8691 on bg-secondary #21252c = 4.17,
-            below the 4.5 WCAG AA threshold for 10px bold text). */}
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          {session.model && (
-            <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-foreground/80">
-              {session.model}
+        <span
+          id={titleId}
+          title={title}
+          className={cn(
+            'line-clamp-2 wrap-anywhere text-sm leading-snug text-foreground',
+            selected && 'forced-colors:underline',
+            selected || status === 'needs-input' ? 'font-semibold' : 'font-medium',
+          )}
+        >
+          {title}
+        </span>
+        <span className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+          <SessionStatusBadge status={status} running={running} className="shrink-0 border-0 bg-transparent p-0" />
+          {session.mode === 'attached' && <TerminalBadge />}
+          {session.updatedAt && (
+            <time dateTime={session.updatedAt} className="shrink-0 tabular-nums">
+              {relativeTime(session.updatedAt)}
+            </time>
+          )}
+          {(session.cwd || session.model) && (
+            <span className="flex min-w-0 grow basis-24 items-center justify-between gap-2 font-mono">
+              {session.cwd && <span className="truncate" title={session.cwd}>{cwdLabel(session.cwd)}</span>}
+              {session.model && <span className="truncate" title={session.model}>{session.model}</span>}
             </span>
           )}
-          {session.cwd && (
-            <span className="truncate font-mono text-[10px] text-foreground/60" title={session.cwd}>
-              {cwdLabel(session.cwd)}
-            </span>
-          )}
-          <span className="ml-auto shrink-0 text-foreground/60">
-            {session.updatedAt ? relativeTime(session.updatedAt) : ''}
-          </span>
-        </div>
+        </span>
       </button>
 
-      {/* Resume action for past (readonly) sessions.
-          D7: always visible so touch users and keyboard navigators can reach it;
-          was opacity-0 / hover-only before this fix. */}
+      {/* Keep Resume visible and separate from selection, including on touch. */}
       {session.mode === 'readonly' && session.alive !== true && onResume && (
         <button
+          type="button"
           onClick={(e) => { e.stopPropagation(); onResume(session.id); }}
-          className={cn(
-            'flex items-center gap-1.5 self-start rounded px-2 py-0.5',
-            'text-xs text-muted-foreground transition-colors',
-            'hover:bg-accent hover:text-foreground',
-            'focus-visible:ring-2 focus-visible:ring-ring',
-          )}
+          className="tap afk-press my-1 mr-2 ml-auto flex min-h-11 items-center gap-1 rounded-full border border-input bg-card px-2.5 text-xs font-semibold text-brand hover:bg-secondary"
           title="Resume this session"
           aria-label="Resume this session"
+          aria-describedby={titleId}
         >
-          <RotateCcw className="size-3" />
+          <RotateCcw className="size-3.5" aria-hidden="true" />
           Resume
         </button>
       )}

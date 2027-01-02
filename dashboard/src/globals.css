@@ -8,31 +8,26 @@
  *   2. prefers-color-scheme: dark AND no .light override — the automatic path
  *      used now that index.html no longer hard-codes class="dark".
  */
-@custom-variant dark (&:where(.dark, .dark *), @media (prefers-color-scheme: dark) { &:where(:not(.light, .light *)) });
+@custom-variant dark {
+  &:where(.dark, .dark *) { @slot; }
+  @media (prefers-color-scheme: dark) {
+    &:where(:not(.light, .light *)) { @slot; }
+  }
+}
 
 /*
- * Design tokens for the AFK dashboard.
+ * Design tokens for the AFK dashboard: "Signal Paper".
  *
- * Theme: respects prefers-color-scheme; .dark class overrides to dark,
- * .light class overrides to light. Previously dark-first (class="dark"
- * hard-coded on <html>); now system-preference-first with class overrides.
- * Brand tokens derived from the canonical AFK theme sources:
- *   - themes/cursor/themes/agent-afk-color-theme.json (dark palette)
- *   - themes/terax/afk-dark.terax-theme (dark palette)
- *   - website/app/globals.css (light palette)
- *   - src/web-server/frontend/styles.css (accent + status)
- *
- * Dark base: GitHub-Dark skeleton (#0D1117 / #161B22 / #21262D)
- * Brand accent: warm orange #E67E4C
+ * Invariant: the sidebar is a recessed "desk" (--sidebar), the conversation is
+ * a raised "sheet" (--background), and the ember accent (--brand) marks only
+ * actions and the agent's voice. Keep status and muted text opaque: the
+ * palette itself sets their contrast against card, page and secondary.
  *
  * shadcn/ui convention: HSL values without the hsl() wrapper, applied via
  * hsl(var(--name)) in Tailwind utilities.
- *
- * Also referenced by: themes/cursor, themes/terax, website/app/globals.css
  */
 
 @theme {
-  /* shadcn color tokens */
   --color-background: hsl(var(--background));
   --color-foreground: hsl(var(--foreground));
   --color-card: hsl(var(--card));
@@ -52,6 +47,7 @@
   --color-border: hsl(var(--border));
   --color-input: hsl(var(--input));
   --color-ring: hsl(var(--ring));
+  --color-sidebar: hsl(var(--sidebar));
 
   /* Status colors */
   --color-status-running: hsl(var(--status-running));
@@ -76,171 +72,145 @@
   --color-cat-other: hsl(var(--cat-other));
   --color-spine: hsl(var(--spine));
 
+  /* Existing memory, job, settings and approval views use fixed Tailwind
+     shades. Route those shades through the same two theme palettes. */
+  --color-zinc-100: var(--color-foreground);
+  --color-zinc-200: var(--color-foreground);
+  --color-zinc-300: var(--color-foreground);
+  --color-zinc-500: var(--color-muted-foreground);
+  --color-zinc-700: var(--color-secondary);
+  --color-zinc-800: var(--color-border);
+  --color-zinc-900: var(--color-card);
+  --color-zinc-950: var(--color-background);
+  --color-neutral-100: var(--color-foreground);
+  --color-neutral-200: var(--color-foreground);
+  --color-neutral-300: var(--color-foreground);
+  --color-neutral-400: var(--color-muted-foreground);
+  --color-neutral-500: var(--color-muted-foreground);
+  --color-neutral-600: var(--color-muted-foreground);
+  --color-neutral-800: var(--color-secondary);
+  --color-neutral-900: var(--color-card);
+  --color-neutral-950: var(--color-background);
+  --color-blue-400: var(--color-status-done);
+  --color-violet-400: var(--color-cat-agent);
+  --color-emerald-400: var(--color-status-running);
+  --color-green-400: var(--color-status-running);
+  --color-green-600: var(--color-status-running);
+  --color-red-400: var(--color-status-failed);
+  --color-red-600: var(--color-status-failed);
+  --color-amber-400: var(--color-status-blocked);
+  --color-amber-500: var(--color-status-blocked);
+  --color-amber-600: var(--color-status-blocked);
+  --color-yellow-400: var(--color-status-blocked);
+  --color-yellow-500: var(--color-status-blocked);
+  --color-yellow-700: var(--color-status-blocked);
+
+  /* Type: system faces only, no webfont requests. */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-serif: ui-serif, "New York", "Iowan Old Style", "Palatino Linotype", Charter, Georgia, serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+
   /* Radius */
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+
+  --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/*
- * AFK brand palette
- *
- * Source of truth: themes/cursor/themes/agent-afk-color-theme.json (dark)
- * and website/app/globals.css (light). The dashboard tokens are derived
- * from those files; keep them in sync when the brand moves.
- *
- * Dark base: GitHub-Dark skeleton (#0D1117 bg, #161B22 raised, #21262D chrome)
- * Brand accent: warm orange #E67E4C / hsl(20 76% 60%)
- */
 @layer base {
   :root {
-    --background: 240 7% 97%;
-    --foreground: 240 17% 8%;
+    color-scheme: light;
+    --sidebar: 42 26% 93%;
+    --background: 45 40% 98%;
+    --foreground: 36 10% 10%;
     --card: 0 0% 100%;
-    --card-foreground: 240 17% 8%;
+    --card-foreground: 36 10% 10%;
     --popover: 0 0% 100%;
-    --popover-foreground: 240 17% 8%;
-    --primary: 20 76% 60%;
-    --primary-foreground: 216 28% 7%;
-    --secondary: 240 9% 94%;
-    --secondary-foreground: 240 17% 8%;
-    --muted: 240 9% 94%;
-    --muted-foreground: 240 12% 40%;
-    --accent: 240 10% 90%;
-    --accent-foreground: 20 76% 60%;
-    --destructive: 3 93% 63%;
+    --popover-foreground: 36 10% 10%;
+    --primary: 19 81% 29%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 40 27% 92%;
+    --secondary-foreground: 36 10% 10%;
+    --muted: 40 27% 93%;
+    --muted-foreground: 37 10% 25%;
+    --accent: 39 27% 89%;
+    --accent-foreground: 19 81% 28%;
+    --destructive: 3 71% 34.5%;
     --destructive-foreground: 0 0% 100%;
-    --border: 240 12% 84%;
-    --input: 240 15% 89%;
-    --ring: 20 76% 60%;
-    --radius: 0.5rem;
+    --border: 40 21% 83%;
+    --input: 38 9% 47%;
+    --ring: 19 81% 36%;
+    --radius: 0.75rem;
 
-    --brand: 20 76% 60%;
-    --status-running: 142 76% 36%;
-    --status-done: 212 100% 68%;
-    --status-failed: 3 93% 63%;
-    --status-blocked: 39 67% 69%;
+    --user-bg: 30 50% 92%;
+    --user-border: 29 36% 81%;
 
-    /* Topology categories */
-    --cat-read: 187 70% 35%;
-    --cat-write: 30 70% 45%;
-    --cat-shell: 40 80% 40%;
-    --cat-agent: 262 50% 50%;
-    --cat-skill: 330 50% 48%;
-    --cat-dag: 210 70% 45%;
-    --cat-mcp: 170 50% 38%;
-    --cat-web: 20 70% 48%;
-    --cat-browser: 142 50% 38%;
-    --cat-plan: 215 15% 55%;
-    --cat-other: 215 15% 55%;
-    --spine: 215 15% 80%;
-  }
+    --brand: 19 81% 29%;
+    --status-running: 136 52% 22%;
+    --status-done: 214 64% 32%;
+    --status-failed: 3 71% 34.5%;
+    --status-blocked: 36 84% 22%;
 
-  /*
-   * Dark tokens: applied when the OS prefers dark AND no explicit .dark class
-   * is set, OR when .dark is set manually (future toggle support).
-   * @media block covers the automatic case; .dark class covers the manual case.
-   */
-  .dark {
-    --background: 216 28% 7%;
-    --foreground: 210 17% 82%;
-    --card: 215 21% 11%;
-    --card-foreground: 210 17% 82%;
-    --popover: 215 21% 11%;
-    --popover-foreground: 210 17% 82%;
-    --primary: 20 76% 60%;
-    --primary-foreground: 216 28% 7%;
-    --secondary: 215 15% 15%;
-    --secondary-foreground: 210 17% 82%;
-    --muted: 215 21% 11%;
-    --muted-foreground: 215 8% 53%;
-    --accent: 215 15% 15%;
-    --accent-foreground: 20 76% 60%;
-    --destructive: 3 93% 63%;
-    --destructive-foreground: 216 28% 7%;
-    --border: 215 15% 15%;
-    --input: 212 12% 21%;
-    --ring: 20 76% 60%;
+    --cat-read: 190 80% 22%;
+    --cat-write: 28 80% 29%;
+    --cat-shell: 38 85% 24%;
+    --cat-agent: 262 50% 40%;
+    --cat-skill: 330 60% 34%;
+    --cat-dag: 214 70% 34%;
+    --cat-mcp: 170 65% 21%;
+    --cat-web: 18 75% 32%;
+    --cat-browser: 140 55% 22%;
+    --cat-plan: 215 12% 32%;
+    --cat-other: 215 12% 32%;
+    --spine: 40 18% 76%;
 
-    --brand: 20 76% 60%;
-    --status-running: 86 67% 63%;
-    --status-done: 212 100% 68%;
-    --status-failed: 3 93% 63%;
-    --status-blocked: 39 67% 69%;
+    @variant dark {
+      color-scheme: dark;
+      --sidebar: 30 8% 5%;
+      --background: 40 7% 8%;
+      --foreground: 42 24% 91%;
+      --card: 36 8% 12%;
+      --card-foreground: 42 24% 91%;
+      --popover: 40 9% 13%;
+      --popover-foreground: 42 24% 91%;
+      --primary: 21 84% 70%;
+      --primary-foreground: 22 54% 7%;
+      --secondary: 34 9% 15%;
+      --secondary-foreground: 42 24% 91%;
+      --muted: 36 8% 12%;
+      --muted-foreground: 40 13% 72%;
+      --accent: 33 10% 18%;
+      --accent-foreground: 21 90% 74%;
+      --destructive: 5 100% 78%;
+      --destructive-foreground: 8 40% 8%;
+      --border: 36 11% 19%;
+      --input: 38 8% 46%;
+      --ring: 21 84% 68%;
 
-    /* Topology categories */
-    --cat-read: 187 80% 58%;      /* cyan - file reads */
-    --cat-write: 39 67% 69%;      /* amber - file writes */
-    --cat-shell: 48 100% 72%;     /* bright yellow - bash/shell */
-    --cat-agent: 262 60% 68%;     /* purple - subagent dispatch */
-    --cat-skill: 330 60% 65%;     /* pink - skill invocation */
-    --cat-dag: 210 80% 65%;       /* blue - DAG compose */
-    --cat-mcp: 170 60% 55%;       /* teal - MCP tools */
-    --cat-web: 20 76% 60%;        /* brand orange - web/http */
-    --cat-browser: 142 60% 55%;   /* green - browser tools */
-    --cat-plan: 215 8% 53%;       /* muted grey - plan mode */
-    --cat-other: 215 8% 53%;      /* muted grey - uncategorized */
-    --spine: 215 15% 25%;         /* dim border for spine lines */
-  }
-}
+      --user-bg: 24 20% 15%;
+      --user-border: 24 19% 23%;
 
-/*
- * Automatic dark mode via OS preference.
- * When no .dark class is present on <html>, apply dark tokens whenever
- * the user's system is set to dark mode.  The .dark class (above) always
- * takes precedence via specificity, so a future theme toggle can override
- * this by adding/removing the class rather than fighting the media query.
- */
-@media (prefers-color-scheme: dark) {
-  /* Dark-mode overrides for standard ANSI colors — media-query path.
-   * Duplicates the .dark rules above so OS-dark users without the .dark
-   * class get correct terminal black/white colours. */
-  :root:not(.light) .ansi-fg-black   { color: #4d4d4d; }
-  :root:not(.light) .ansi-fg-white   { color: #e8e8e8; }
-  :root:not(.light) .ansi-bg-black   { background-color: #0d0d0d; }
-  :root:not(.light) .ansi-bg-white   { background-color: #e8e8e8; }
+      --brand: 21 84% 70%;
+      --status-running: 124 46% 70%;
+      --status-done: 214 84% 77%;
+      --status-failed: 5 100% 79%;
+      --status-blocked: 42 73% 66%;
 
-  :root:not(.light) {
-    --background: 216 28% 7%;
-    --foreground: 210 17% 82%;
-    --card: 215 21% 11%;
-    --card-foreground: 210 17% 82%;
-    --popover: 215 21% 11%;
-    --popover-foreground: 210 17% 82%;
-    --primary: 20 76% 60%;
-    --primary-foreground: 216 28% 7%;
-    --secondary: 215 15% 15%;
-    --secondary-foreground: 210 17% 82%;
-    --muted: 215 21% 11%;
-    --muted-foreground: 215 8% 53%;
-    --accent: 215 15% 15%;
-    --accent-foreground: 20 76% 60%;
-    --destructive: 3 93% 63%;
-    --destructive-foreground: 216 28% 7%;
-    --border: 215 15% 15%;
-    --input: 212 12% 21%;
-    --ring: 20 76% 60%;
-
-    --brand: 20 76% 60%;
-    --status-running: 86 67% 63%;
-    --status-done: 212 100% 68%;
-    --status-failed: 3 93% 63%;
-    --status-blocked: 39 67% 69%;
-
-    /* Topology categories */
-    --cat-read: 187 80% 58%;
-    --cat-write: 39 67% 69%;
-    --cat-shell: 48 100% 72%;
-    --cat-agent: 262 60% 68%;
-    --cat-skill: 330 60% 65%;
-    --cat-dag: 210 80% 65%;
-    --cat-mcp: 170 60% 55%;
-    --cat-web: 20 76% 60%;
-    --cat-browser: 142 60% 55%;
-    --cat-plan: 215 8% 53%;
-    --cat-other: 215 8% 53%;
-    --spine: 215 15% 25%;
+      --cat-read: 187 70% 68%;
+      --cat-write: 39 70% 70%;
+      --cat-shell: 48 90% 70%;
+      --cat-agent: 262 70% 80%;
+      --cat-skill: 330 70% 78%;
+      --cat-dag: 214 80% 76%;
+      --cat-mcp: 170 55% 62%;
+      --cat-web: 21 84% 70%;
+      --cat-browser: 140 50% 66%;
+      --cat-plan: 40 10% 68%;
+      --cat-other: 40 10% 68%;
+      --spine: 36 9% 28%;
+    }
   }
 }
 
@@ -250,9 +220,38 @@
   }
 
   body {
-    font-family:
-      -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
+    font-family: var(--font-sans);
+    font-kerning: normal;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
   }
+
+  button:enabled, select:enabled {
+    cursor: pointer;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  ::selection {
+    color: hsl(var(--primary-foreground));
+    background: hsl(var(--brand));
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  /* Dark-mode overrides for standard ANSI colors — media-query path.
+   * Duplicates the .dark rules above so OS-dark users without the .dark
+   * class get correct terminal black/white colours. */
+  :root:not(.light) .ansi-fg-black   { color: #4d4d4d; }
+  :root:not(.light) .ansi-fg-white   { color: #e8e8e8; }
+  :root:not(.light) .ansi-bg-black   { background-color: #0d0d0d; }
+  :root:not(.light) .ansi-bg-white   { background-color: #e8e8e8; }
 }
 
 /*
@@ -315,12 +314,169 @@
   .ansi-underline { text-decoration: underline; }
 }
 
+/*
+ * Surfaces and shapes. Class names are presentation-only hooks; behaviour and
+ * test hooks stay on the elements' existing attributes.
+ */
+@layer components {
+  .afk-shell {
+    background: hsl(var(--sidebar));
+  }
+
+  .afk-sheet {
+    container: pane / inline-size;
+    --gutter: clamp(0.75rem, 3cqi, 1.5rem);
+    background:
+      radial-gradient(90% 22rem at 50% -6rem, hsl(var(--brand) / 0.07), transparent 70%),
+      hsl(var(--background));
+  }
+
+  @media (min-width: 48rem) {
+    .afk-sheet {
+      margin: 0.5rem 0.5rem 0.5rem 0;
+      border: 1px solid hsl(var(--border));
+      border-radius: 1.25rem;
+      box-shadow:
+        0 1px 2px rgb(45 32 16 / 0.06),
+        0 18px 44px -24px rgb(45 32 16 / 0.28);
+    }
+  }
+
+  /* The same reading measure for all turns, command segments and input.
+     A wide viewport can still contain a narrow pane beside the session list. */
+  .afk-measure {
+    width: 100%;
+    max-width: 48rem;
+    margin-inline: auto;
+    padding-inline: var(--gutter);
+  }
+  .afk-head {
+    padding-inline: var(--gutter);
+  }
+  .afk-transcript {
+    padding-block: var(--gutter) 0.5rem;
+  }
+  .afk-suggestions {
+    grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+  }
+  .afk-writing-grid {
+    grid-template-areas: 'ta ta' 'bar btn';
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  @container pane (min-width: 42rem) {
+    .afk-writing-grid {
+      grid-template-areas: 'bar ta btn';
+      grid-template-columns: auto minmax(0, 1fr) auto;
+    }
+  }
+
+  .afk-eyebrow {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    color: hsl(var(--muted-foreground));
+  }
+
+  .afk-display {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.018em;
+    line-height: 1.12;
+  }
+
+  .afk-user-bubble {
+    background: hsl(var(--user-bg));
+    border: 1px solid hsl(var(--user-border));
+    border-radius: 1.375rem 1.375rem 0.375rem 1.375rem;
+    padding: 0.75rem 1.125rem;
+    max-width: min(36rem, 88%);
+    overflow-wrap: anywhere;
+    box-shadow: 0 1px 1px rgb(45 32 16 / 0.05);
+  }
+
+  /* The agent mark: a small ember tile with a single "signal" notch. */
+  .afk-agent-mark {
+    display: inline-block;
+    width: 1.125rem;
+    height: 1.125rem;
+    border-radius: 0.375rem;
+    background:
+      linear-gradient(hsl(var(--primary-foreground)), hsl(var(--primary-foreground))) center / 0.5rem 0.125rem no-repeat,
+      hsl(var(--brand));
+  }
+
+  .afk-tray {
+    background: hsl(var(--card));
+    border: 1px solid hsl(var(--input));
+    border-radius: 1.625rem;
+    box-shadow:
+      0 1px 2px rgb(45 32 16 / 0.06),
+      0 14px 36px -20px rgb(45 32 16 / 0.35);
+    transition: border-color 160ms var(--ease-soft), box-shadow 160ms var(--ease-soft);
+  }
+
+  .afk-tile {
+    background: hsl(var(--card));
+    border: 1px solid hsl(var(--border));
+    border-radius: 1rem;
+    box-shadow: 0 1px 2px rgb(45 32 16 / 0.05);
+  }
+
+  /* Status glyphs differ by SHAPE as well as colour (WCAG 1.4.1). */
+  .afk-glyph {
+    display: inline-block;
+    flex-shrink: 0;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 999px;
+    background: currentColor;
+  }
+  .afk-glyph-ring {
+    background: transparent;
+    border: 0.125rem solid currentColor;
+  }
+  .afk-glyph-diamond {
+    border-radius: 0.0625rem;
+    transform: rotate(45deg);
+  }
+  .afk-glyph-bar {
+    height: 0.1875rem;
+    border-radius: 0.0625rem;
+  }
+
+  .afk-press {
+    transition:
+      transform 180ms var(--ease-soft),
+      background-color 140ms ease,
+      border-color 140ms ease,
+      color 140ms ease,
+      box-shadow 180ms var(--ease-soft);
+  }
+  .afk-press:active:not(:disabled) {
+    transform: scale(0.965);
+  }
+
+  .afk-rise {
+    animation: rise 420ms var(--ease-soft) both;
+  }
+
+  .afk-drawer {
+    transition-duration: 340ms;
+    transition-timing-function: var(--ease-soft);
+    box-shadow: 0 0 3rem rgb(0 0 0 / 0.28);
+  }
+  .afk-drawer[inert] {
+    box-shadow: none;
+  }
+}
+
 @layer utilities {
   .animate-slide-in-right {
-    animation: slide-in-right 0.2s ease-out;
+    animation: slide-in-right 0.28s var(--ease-soft);
   }
   .animate-fade-in {
-    animation: fade-in 0.15s ease-out;
+    animation: fade-in 0.2s ease-out;
   }
 
   /* Tool call animations */
@@ -330,6 +486,178 @@
   .animate-spin-slow {
     animation: spin 2s linear infinite;
   }
+}
+
+/* Unlayered overrides for shared components with fixed sizes and colors.
+   Keep tables and preformatted code independently scrollable. */
+.afk-sheet :is(.text-\[10px\], .text-\[11px\]) {
+  font-size: 0.75rem;
+}
+.afk-prose :is(.text-\[15px\], p, li) {
+  font-size: 0.9375rem;
+  line-height: 1.65;
+}
+.afk-prose :not(pre) > code {
+  font-size: 0.875em;
+}
+.afk-prose li::marker, .afk-prose a:hover {
+  color: hsl(var(--brand));
+}
+.afk-prose a:hover {
+  text-decoration-thickness: 2px;
+}
+
+/* Shared components still using translucent text or fixed white labels. */
+.afk-sheet :is(.text-muted-foreground\/50, .text-muted-foreground\/60, .text-muted-foreground\/70, .text-foreground\/60, .text-foreground\/70) {
+  color: hsl(var(--muted-foreground));
+}
+.afk-sheet :is(.text-brand\/60, .text-primary\/70) {
+  color: hsl(var(--brand));
+}
+.afk-sheet :is(input, textarea)::placeholder {
+  color: hsl(var(--muted-foreground));
+  opacity: 1;
+}
+.afk-sheet .border-zinc-700 {
+  border-color: hsl(var(--input));
+}
+.afk-sheet .bg-accent.text-white {
+  background-color: hsl(var(--brand));
+}
+:is(.bg-brand, .bg-accent, .bg-green-600, .bg-red-600).text-white {
+  color: hsl(var(--primary-foreground));
+}
+.afk-sheet :is(.opacity-60, .afk-transcript .opacity-50):not(:disabled),
+.afk-sheet button.opacity-0:focus-visible {
+  opacity: 1;
+}
+
+/* CodeBlock uses Shiki github-dark in both themes, with inline colors.
+   Keep the loading fallback, controls and low-contrast token colors legible
+   without changing tokenization. The CSSOM serializes hex colors as rgb(). */
+.afk-prose .group:has([aria-label="Copy code"]) {
+  --ring: 21 84% 68%;
+  background-color: #101317 !important;
+}
+.afk-prose .group:has([aria-label="Copy code"]) :is(pre, button) {
+  color: #e1e4e8;
+}
+.afk-prose [aria-label$="code block"] {
+  background-color: #101317 !important;
+  outline-offset: -3px;
+}
+.afk-prose [aria-label$="code block"] :is(
+  [style*="rgb(106, 115, 125)"], /* comment */
+  [style*="rgb(36, 41, 46)"],   /* carriage return */
+  [style*="rgb(47, 54, 61)"]    /* ignored/untracked */
+) {
+  color: #b6bec9 !important;
+}
+
+/* Cap the flex item, not just the select: the auto grid track otherwise
+   reserves space for the longest option, squeezing out the textarea. */
+.afk-toolbar > div:has(select) {
+  min-width: 0;
+  max-width: 11rem;
+}
+.afk-toolbar select {
+  max-width: 100%;
+  min-height: 2.25rem;
+  border-color: hsl(var(--input));
+  background-color: hsl(var(--card));
+  border-radius: 999px;
+  padding-left: 0.75rem;
+}
+.afk-toolbar [role="dialog"] {
+  max-width: calc(100cqi - 2 * var(--gutter) - 1.25rem);
+  z-index: 1;
+}
+.afk-tray [role="listbox"] {
+  max-height: min(18rem, 45dvh);
+}
+.afk-sheet [role="dialog"] input {
+  min-width: 0;
+  border-color: hsl(var(--input));
+}
+@container pane (max-width: 42rem) {
+  .afk-head :is(kbd, .afk-meter) {
+    display: none;
+  }
+  .afk-user-bubble {
+    max-width: min(36rem, 94%);
+  }
+  .afk-toolbar select {
+    max-width: min(9rem, 42cqi, 100%);
+  }
+}
+
+/*
+ * Invariant: the rules below are intentionally UNLAYERED so they beat utility
+ * classes such as `outline-none`. Keyboard focus must never be invisible.
+ */
+:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+
+.afk-scroll:focus-visible {
+  outline-offset: -4px;
+  border-radius: 1rem;
+}
+
+/* The tray draws the focus ring for its borderless textarea. */
+.afk-tray:has(textarea:focus-visible) {
+  border-color: hsl(var(--ring));
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 1px;
+}
+.afk-tray:has(textarea:focus-visible) textarea:focus-visible {
+  outline: none;
+}
+
+/* Touch: primary controls are at least 44 x 44 CSS px. */
+@media (any-pointer: coarse), (hover: none) {
+  .tap,
+  :is(.afk-head, .afk-transcript, .afk-tray, .afk-sheet [role="dialog"]) :is(button, select, input, textarea, summary, [role="option"]) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .afk-sheet :is(input, textarea, select) {
+    font-size: max(1rem, 16px);
+  }
+  .afk-sheet button.opacity-0 {
+    opacity: 1;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --muted-foreground: var(--foreground);
+    --border: var(--input);
+    --user-border: var(--input);
+  }
+}
+
+@media (forced-colors: active) {
+  .afk-user-bubble,
+  .afk-tray,
+  .afk-tile {
+    border: 1px solid CanvasText;
+  }
+  .afk-agent-mark,
+  .afk-glyph {
+    forced-color-adjust: none;
+    background-color: CanvasText;
+  }
+  .afk-glyph-ring {
+    background: Canvas;
+    border-color: CanvasText;
+  }
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(0.375rem); }
+  to { opacity: 1; transform: none; }
 }
 
 @keyframes slide-in-right {
@@ -344,7 +672,7 @@
 
 @keyframes shimmer-pulse {
   0%, 100% { opacity: 1; }
-  50% { opacity: 0.5; }
+  50% { opacity: 0.75; }
 }
 
 /* Contract: cursor blink uses step-end so the transition is instantaneous
@@ -364,11 +692,14 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-slide-in-right,
-  .animate-fade-in {
-    animation: none;
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition-duration: 0s !important;
+    scroll-behavior: auto !important;
   }
-  .animate-shimmer-pulse { animation: none; }
-  .animate-spin-slow { animation: none; }
-  .streaming-cursor { animation: none; }
+  .afk-press:active:not(:disabled) {
+    transform: none;
+  }
 }

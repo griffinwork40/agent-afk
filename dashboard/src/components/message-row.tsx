@@ -10,12 +10,7 @@ import type { TranscriptItem } from '@/lib/ledger-adapter';
 // ---------------------------------------------------------------------------
 
 /**
- * Left-aligned user turn with a subtle bubble.
- *
- * P1-8: bubble replaces bare right-aligned text; left-aligned text inside the
- * bubble is more readable and avoids ragged right-alignment on long messages.
- * P1-9: "YOU" label uses text-muted-foreground (not /50) to pass WCAG AA
- * contrast (was 2.15 against #0d1117; muted-foreground gives ≥4.5).
+ * Right-anchored bubble with left-aligned copy for long messages.
  */
 export function UserMessage({
   text,
@@ -29,12 +24,10 @@ export function UserMessage({
   isBusy?: boolean;
 }) {
   return (
-    <div className="group relative flex flex-col items-start gap-1">
-      <span className="text-[11px] font-medium uppercase tracking-widest text-muted-foreground">
-        You
-      </span>
-      <div className="max-w-xl rounded-xl bg-secondary/70 px-4 py-2.5 border border-border/50">
-        <p className="text-[15px] leading-relaxed text-foreground whitespace-pre-wrap">
+    <div className="flex flex-col items-end gap-1" role="article" aria-label="Your message">
+      <span className="sr-only">You</span>
+      <div className="afk-user-bubble">
+        <p className="whitespace-pre-wrap text-[0.9375rem] leading-relaxed text-foreground">
           {text}
         </p>
       </div>
@@ -65,12 +58,12 @@ export function AssistantRow({
   isBusy?: boolean;
 }) {
   return (
-    <div className="group relative flex flex-col gap-1">
-      {/* P1-9: text-brand/80 gives ≥4.5:1 contrast on dark bg (was /60 = ~3.1). */}
-      <span className="text-[11px] font-medium uppercase tracking-widest text-brand/80">
+    <div className="flex flex-col gap-2" role="article" aria-label="Agent message">
+      <span className="afk-eyebrow flex items-center gap-2">
+        <span aria-hidden="true" className="afk-agent-mark" />
         Agent
       </span>
-      <div className="max-w-3xl">
+      <div className="afk-prose min-w-0 max-w-3xl">
         {isStreaming ? (
           <StreamingText text={text} isStreaming={true} />
         ) : (
@@ -89,7 +82,7 @@ export function AssistantRow({
 /** Compact muted info row for system notices. */
 export function NoticeItem({ text }: { text: string }) {
   return (
-    <div className="flex items-start gap-2 rounded-md border border-border bg-muted/30 px-3 py-2">
+    <div className="mx-auto flex w-fit max-w-full items-start gap-2 rounded-2xl bg-secondary px-3.5 py-1.5">
       <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
       <p className="text-xs text-muted-foreground">{text}</p>
     </div>
@@ -109,10 +102,10 @@ export function AttentionNoticeItem({ text }: { text: string }) {
   return (
     <div
       data-testid="attention-notice"
-      className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2"
+      className="flex items-start gap-2 rounded-2xl border border-status-blocked/40 bg-card px-3.5 py-2.5"
     >
-      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
-      <p className="text-xs text-amber-600 dark:text-amber-400">{text}</p>
+      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-status-blocked" />
+      <p className="text-xs text-status-blocked">{text}</p>
     </div>
   );
 }
@@ -128,18 +121,18 @@ export function AttentionNoticeItem({ text }: { text: string }) {
  */
 export function StoppedItem({ text, onRetry, isBusy }: { text: string; onRetry?: () => void; isBusy?: boolean }) {
   return (
-    <div data-testid="stopped-item" className="flex items-center gap-2.5 rounded-xl border border-amber-500/20 bg-amber-500/5 px-4 py-2.5">
-      <OctagonX className="h-3.5 w-3.5 shrink-0 text-amber-500" />
-      <p className="flex-1 text-xs text-amber-600 dark:text-amber-400">{text}</p>
+    <div data-testid="stopped-item" className="flex items-center gap-2.5 rounded-2xl border border-status-blocked/40 bg-card px-4 py-2.5">
+      <OctagonX className="h-3.5 w-3.5 shrink-0 text-status-blocked" />
+      <p className="flex-1 text-xs text-status-blocked">{text}</p>
       {onRetry && (
         <button
           type="button"
           onClick={onRetry}
           disabled={isBusy}
           className={cn(
-            'rounded px-2 py-0.5 text-[11px] font-medium',
-            'border border-amber-500/30 text-amber-600 dark:text-amber-400',
-            'hover:bg-amber-500/10 transition-colors',
+            'tap afk-press rounded-full px-3 py-1 text-xs font-semibold',
+            'border border-input text-status-blocked',
+            'hover:bg-secondary',
             'disabled:opacity-40 disabled:cursor-not-allowed',
           )}
         >
@@ -158,11 +151,11 @@ export function StoppedItem({ text, onRetry, isBusy }: { text: string; onRetry?:
 export function BgJobItem({ item }: { item: Extract<TranscriptItem, { kind: 'bg_job' }> }) {
   return (
     <div className="flex items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-1.5">
-      <span className="text-[10px] text-muted-foreground">BG</span>
+      <span className="text-xs text-muted-foreground">BG</span>
       <span className="text-xs text-foreground">{item.label}</span>
       <span
         className={cn(
-          'ml-auto font-mono text-[10px] capitalize',
+          'ml-auto font-mono text-xs capitalize',
           item.status === 'completed' ? 'text-status-running' : '',
           item.status === 'failed' ? 'text-status-failed' : '',
           item.status === 'running' ? 'text-status-blocked' : '',
