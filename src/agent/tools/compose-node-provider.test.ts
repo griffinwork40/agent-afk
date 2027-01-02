@@ -32,8 +32,8 @@ afterEach(() => {
 describe('resolveComposeNodeProvider', () => {
   it('builds a provider when the session has an endpoint, even without a workspace store', () => {
     const result = resolveComposeNodeProvider('gpt-5.5', undefined, 'http://127.0.0.1:9/v1', {});
-    const { provider } = result as { provider: { providerOpts: { baseURL?: string } } };
-    expect(provider.providerOpts.baseURL).toBe('http://127.0.0.1:9/v1');
+    expect(result).toMatchObject({ provider: { providerOpts: { baseURL: 'http://127.0.0.1:9/v1' } } });
+    if ('provider' in result) openProviders.push(result.provider);
   });
 
   it('keeps the legacy no-provider path for an unrestricted node without a store', () => {
