@@ -111,8 +111,8 @@ export function SessionContent({
   }
   if (selectedSession) {
     return (
-      <div className="flex h-full items-center justify-center text-muted-foreground">
-        <div className="flex flex-col items-center gap-2">
+      <div className="flex min-h-full items-center justify-center text-muted-foreground">
+        <div className="flex min-w-0 flex-col items-center gap-2">
           {status === 'connecting' || status === 'reconnecting' ? (
             <>
               <div className="size-5 animate-spin rounded-full border-2 border-current border-t-transparent" />
@@ -124,11 +124,11 @@ export function SessionContent({
               )}
             </>
           ) : selectedSession.mode === 'live' ? (
-            <div className="mx-auto w-full max-w-xl px-5 py-10 text-center">
-              <h2 className="text-2xl font-semibold tracking-tight text-foreground">What can we work on?</h2>
+            <div className="afk-rise mx-auto w-full max-w-xl px-5 py-10 text-center">
+              <h2 className="afk-display text-3xl text-foreground md:text-4xl">What can we work on?</h2>
               <WorkspaceChips cwd={selectedSession.cwd ?? serverCwd} model={currentModel} />
               <p className="mt-3 text-sm leading-relaxed">Ask a question, explore your project, or turn an idea into working code.</p>
-              <div className="mt-6 grid gap-3 sm:grid-cols-2">
+              <div className="afk-suggestions mt-8 grid gap-3">
                 {[
                   ['Explore this project', 'Give me a concise overview of this project and its architecture.'],
                   ['Find a bug', 'Help me investigate a bug. Ask me what is going wrong first.'],
@@ -136,8 +136,9 @@ export function SessionContent({
                   ['Review my changes', 'Review my current changes for correctness and potential risks.'],
                 ].map(([label, text]) => (
                   <button key={label} onClick={() => onSuggest?.(text!)}
-                    className="rounded-xl border bg-card p-4 text-left text-sm font-medium text-foreground transition-colors hover:border-brand/60 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
+                    className="afk-tile afk-press flex min-h-14 items-center justify-between gap-3 px-4 py-3 text-left text-sm font-medium text-foreground hover:border-brand hover:shadow-md">
                     {label}
+                    <span aria-hidden="true" className="text-brand">→</span>
                   </button>
                 ))}
               </div>
@@ -157,23 +158,23 @@ export function SessionContent({
   const folderName = folderNameOf(anyCwd);
 
   return (
-    <div className="flex h-full items-center justify-center text-muted-foreground">
-      <div className="max-w-lg px-6 py-12 text-center">
-        <img src="/brand-mark.svg" alt="" className="mx-auto mb-6 size-12" />
-        <h2 className="text-3xl font-semibold tracking-tight text-foreground">Your next idea starts here</h2>
+    <div className="flex min-h-full items-center justify-center text-muted-foreground">
+      <div className="afk-rise min-w-0 max-w-lg px-6 py-12 text-center">
+        <img src="/brand-mark.svg" alt="" className="mx-auto mb-7 size-14" />
+        <h2 className="afk-display text-4xl text-foreground md:text-5xl">Your next idea starts here</h2>
         {(folderName ?? currentModel) && (
-          <p className="mt-2 flex items-center justify-center gap-2 text-xs text-muted-foreground">
+          <p className="mt-2 flex flex-wrap items-center justify-center gap-2 text-xs text-muted-foreground wrap-anywhere">
             {folderName && (
-              <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-foreground/70">{folderName}</span>
+              <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-muted-foreground">{folderName}</span>
             )}
             {currentModel && (
-              <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-foreground/70">{currentModel}</span>
+              <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-muted-foreground">{currentModel}</span>
             )}
           </p>
         )}
         <p className="mt-4 text-sm leading-relaxed">Chat with an agent that can explore your project, explain code, and help you get things done. You stay in control.</p>
         <button onClick={onNewSession} disabled={starting}
-          className="mt-7 min-h-11 rounded-xl bg-brand px-6 text-sm font-semibold text-primary-foreground transition-colors hover:bg-brand/90 disabled:opacity-60">
+          className="afk-press mt-8 min-h-12 rounded-full bg-brand px-7 text-sm font-semibold text-primary-foreground shadow-md hover:brightness-110 disabled:opacity-60">
           {starting ? 'Starting…' : 'New chat'}
         </button>
         {sessions.length > 0 && <p className="mt-4 text-xs">Or continue a conversation from the sidebar.</p>}
@@ -215,7 +216,7 @@ function TranscriptWithCommands({
   const rewindIds = newestRewindIds(items);
   const leadsWithCommand = segments[0]?.kind !== 'transcript';
   return (
-    <div className="flex flex-col gap-0 max-w-4xl mx-auto w-full px-1">
+    <div className="afk-measure afk-transcript flex flex-col wrap-anywhere">
       {leadsWithCommand && (
         <TranscriptView sessionId={sessionId} items={[]} totals={totals} hideEmptyState />
       )}
@@ -312,9 +313,9 @@ export function WorkspaceChips({ cwd, model }: { cwd?: string; model?: string })
   const folder = folderNameOf(cwd);
   if (!folder && !model) return null;
   return (
-    <p className="mt-2 flex items-center justify-center gap-2 text-xs text-muted-foreground" data-testid="workspace-chips">
-      {folder && <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-foreground/70" title={cwd} data-testid="folder-chip">{folder}</span>}
-      {model && <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-foreground/70" data-testid="model-chip">{model}</span>}
+    <p className="mt-2 flex flex-wrap items-center justify-center gap-2 text-xs text-muted-foreground wrap-anywhere" data-testid="workspace-chips">
+      {folder && <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-muted-foreground" title={cwd} data-testid="folder-chip">{folder}</span>}
+      {model && <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-muted-foreground" data-testid="model-chip">{model}</span>}
     </p>
   );
 }

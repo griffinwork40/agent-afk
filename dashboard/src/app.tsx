@@ -297,7 +297,7 @@ function Dashboard() {
   );
 
   return (
-    <div className="flex h-dvh overflow-hidden">
+    <div className="afk-shell flex h-dvh overflow-hidden">
       <CommandPalette
         onNavigate={handleNavigate}
         sessions={sessions}
@@ -326,29 +326,31 @@ function Dashboard() {
       </MobileSidebar>
 
       <ErrorBoundary label="this view" variant="pane" resetKey={`${activeNav}:${selectedSessionId ?? ''}`}>
-      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <main className="afk-sheet flex min-w-0 flex-1 flex-col overflow-hidden">
         <ConnectionBanner />
         {/* Top bar */}
-        <header className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b px-3 md:px-4">
+        <header className="afk-head flex min-h-16 shrink-0 items-center justify-between gap-2 border-b pt-[env(safe-area-inset-top)]">
           <div className="flex min-w-0 items-center gap-2">
             <HamburgerButton
               className="md:hidden"
               onClick={() => setMobileSidebarOpen(true)}
             />
             {activeNav === 'sessions' && selectedSession ? (
-              <>
-                <StreamStatusDot status={status} />
-                <h1 className="min-w-0 truncate text-sm font-medium text-foreground" title={selectedSession.title ?? undefined}>
+              <div className="min-w-0 py-2">
+                <h1 className="afk-display truncate text-xl text-foreground" title={selectedSession.title ?? undefined}>
                   {sessionDisplayTitle(selectedSession, 'New session')}
                 </h1>
-                {selectedSession.model && (
-                  <span className="hidden shrink-0 rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-secondary-foreground sm:inline-block" title="Session model">
-                    {selectedSession.model}
-                  </span>
-                )}
-              </>
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <StreamStatusDot status={status} />
+                  {selectedSession.model && (
+                    <span className="truncate font-mono" title="Session model">
+                      {selectedSession.model}
+                    </span>
+                  )}
+                </div>
+              </div>
             ) : (
-              <h1 className="text-sm font-medium text-muted-foreground">
+              <h1 className="afk-display truncate text-xl text-foreground">
                 {getNavItem(activeNav)?.title}
               </h1>
             )}
@@ -357,14 +359,13 @@ function Dashboard() {
             {/* Phones: one-tap new chat (the sidebar button lives in the closed drawer). */}
             <button type="button" onClick={() => void handleNewSession()} disabled={starting}
               title="New chat" aria-label="New chat"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50 md:hidden">
+              className="tap afk-press inline-flex size-9 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50 md:hidden">
               <SquarePen className="h-4 w-4" />
             </button>
             {activeNav === 'sessions' && selectedSession && (
-              <SessionMeter totals={totals} className="hidden lg:flex" />
+              <SessionMeter totals={totals} className="afk-meter hidden lg:flex" />
             )}
-            {/* P1-9 cross-lane: text-foreground/70 gives ≥4.5:1 on bg-secondary (was text-muted-foreground = 4.17). */}
-            <kbd className="hidden rounded border bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-foreground/70 sm:inline-block">
+            <kbd className="hidden rounded-lg border border-input bg-card px-2 py-0.5 font-mono text-xs text-muted-foreground sm:inline-block">
               ⌘K
             </kbd>
           </div>
@@ -372,7 +373,7 @@ function Dashboard() {
 
         {/* Content area */}
         <div className="relative flex flex-1 flex-col overflow-hidden">
-          <div ref={containerRef} data-testid="transcript-scroll" tabIndex={0} aria-label="Conversation transcript" className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+          <div ref={containerRef} data-testid="transcript-scroll" tabIndex={0} aria-label="Conversation transcript" className="relative flex min-h-0 flex-1 flex-col afk-scroll overflow-y-auto overscroll-contain">
             <div className="flex-1">
               {activeNav === 'sessions' && (
                 <SessionContent
@@ -420,7 +421,7 @@ function Dashboard() {
                     <button
                       onClick={scrollToBottom}
                       aria-label={hasNewContent ? 'New messages' : 'Jump to latest'}
-                      className="pointer-events-auto flex items-center gap-1.5 whitespace-nowrap rounded-full bg-brand px-3 py-2 text-xs font-medium text-primary-foreground shadow-lg"
+                      className="tap afk-press pointer-events-auto flex items-center gap-1.5 whitespace-nowrap rounded-full bg-brand px-4 py-2 text-xs font-semibold text-primary-foreground shadow-lg"
                     >
                       <ArrowDown className="size-3" />
                       {hasNewContent ? 'New messages' : 'Jump to latest'}
@@ -473,13 +474,13 @@ function Dashboard() {
 
 function StreamStatusDot({ status }: { status: string }) {
   if (status === 'open') {
-    return <span className="size-2 rounded-full bg-status-running" title="Live" />;
+    return <span className="flex items-center gap-1.5 font-medium text-status-running" title="Live"><span className="afk-glyph" />Live</span>;
   }
   if (status === 'connecting' || status === 'reconnecting') {
-    return <span className="size-2 animate-pulse rounded-full bg-status-blocked" title={status} />;
+    return <span className="flex items-center gap-1.5 font-medium capitalize text-status-blocked" title={status}><span className="afk-glyph afk-glyph-ring" />{status}</span>;
   }
   if (status === 'ended') {
-    return <span className="size-2 rounded-full bg-muted-foreground" title="Session ended" />;
+    return <span className="flex items-center gap-1.5 font-medium" title="Session ended"><span className="afk-glyph afk-glyph-bar" />Ended</span>;
   }
   return null;
 }

@@ -8,11 +8,7 @@ import { useOptionalToast } from './toast';
 // ---------------------------------------------------------------------------
 
 /**
- * Hover-revealed action bar positioned at the top-right of a message row.
- *
- * The parent row must carry the `group relative` Tailwind classes so that
- * `group-hover:opacity-100` fires correctly and absolute positioning is
- * scoped to the row.
+ * In-flow action bar: visible without hovering and never covers the message.
  *
  * Actions available per kind:
  *   user      — Copy, Edit-and-resend (when onEdit provided), timestamp
@@ -93,21 +89,21 @@ export function MessageActions({
       <div className="mt-1 flex w-full max-w-2xl flex-col gap-1">
         <textarea
           ref={editRef}
+          aria-label="Edit message"
           value={editValue}
           onChange={(e) => setEditValue(e.target.value)}
           onKeyDown={handleEditKeyDown}
           rows={Math.min(8, editValue.split('\n').length + 1)}
           className={cn(
             'w-full resize-none rounded-lg border border-ring bg-background',
-            'px-3 py-2 text-sm leading-5 shadow-sm',
-            'focus:outline-none focus:ring-2 focus:ring-ring',
+            'px-3 py-2 text-base leading-6 shadow-sm',
           )}
         />
-        <div className="flex gap-1.5 justify-end">
+        <div className="flex flex-wrap gap-2 justify-end">
           <button
             type="button"
             onClick={() => { setEditing(false); setEditValue(text); }}
-            className="rounded px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground border border-border hover:bg-secondary transition-colors"
+            className="rounded-full px-3 py-1 text-xs text-muted-foreground hover:text-foreground border border-input hover:bg-secondary transition-colors"
           >
             Cancel
           </button>
@@ -116,7 +112,7 @@ export function MessageActions({
             onClick={handleEditCommit}
             disabled={!editValue.trim() || isBusy}
             className={cn(
-              'rounded px-2 py-0.5 text-xs font-medium',
+              'rounded-full px-3 py-1 text-xs font-medium',
               'bg-primary text-primary-foreground hover:bg-primary/90 transition-colors',
               'disabled:opacity-40 disabled:cursor-not-allowed',
             )}
@@ -129,18 +125,12 @@ export function MessageActions({
   }
 
   return (
-    <div
-      className={cn(
-        'absolute top-1 right-1',
-        'opacity-0 group-hover:opacity-100 transition-opacity duration-150',
-        className,
-      )}
-    >
-      <div className="flex items-center gap-0.5 rounded-md border border-border bg-card px-1 py-0.5 shadow-sm">
-        {/* Timestamp on hover */}
+    <div className={cn('afk-actions max-w-full', className)}>
+      <div className="flex flex-wrap items-center gap-1">
+        {/* Timestamp stays visible alongside the keyboard and touch actions */}
         {timestamp && (
           <span
-            className="flex items-center gap-0.5 px-1 text-[10px] text-muted-foreground/70"
+            className="flex items-center gap-0.5 px-1 text-xs text-muted-foreground"
             title={ts !== undefined ? new Date(ts).toLocaleString() : undefined}
           >
             <Clock className="h-2.5 w-2.5" />
@@ -208,7 +198,7 @@ function IconButton({
       aria-label={title}
       disabled={disabled}
       className={cn(
-        'h-6 w-6 rounded flex items-center justify-center',
+        'tap size-8 rounded-full flex items-center justify-center',
         'hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors',
         disabled && 'opacity-40 cursor-not-allowed',
       )}
