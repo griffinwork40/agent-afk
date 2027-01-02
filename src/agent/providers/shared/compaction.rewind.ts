@@ -5,6 +5,7 @@
  * @module agent/providers/shared/compaction.rewind
  */
 import { COMPACT_IN_TURN_NOTE, COMPACT_PARTLY_WITHDRAWN_NOTE, COMPACT_WITHDRAWN_NOTE } from './compaction.js';
+import { isResumeBridge } from './resume-bridge.js';
 
 /** Messages `[summary, ack]` put in front of the carried user messages. */
 const PREAMBLE_LENGTH = 2;
@@ -16,7 +17,8 @@ const PREAMBLE_LENGTH = 2;
  * or only the later ones. Call this once the rewind has truncated `messages`.
  *
  * The kept rounds start with an assistant message, so a rewind landed among the
- * carried messages exactly when no assistant message is left after the preamble.
+ * carried messages exactly when no assistant message is left after the preamble,
+ * apart from the bridges history repair puts between user messages.
  *
  * Invariant: replaces the summary message rather than editing it, because
  * JournalSync finds changes by object identity.
@@ -25,7 +27,7 @@ export function withdrawRewoundRequest<M extends { role: string; content?: unkno
   const summary = messages[0];
   if (summary === undefined || messages.length < PREAMBLE_LENGTH) return;
   const carried = messages.slice(PREAMBLE_LENGTH);
-  if (carried.some((m) => m.role === 'assistant')) return;
+  if (carried.some((m) => m.role === 'assistant' && !isResumeBridge(m))) return;
   const note = carried.length === 0 ? COMPACT_WITHDRAWN_NOTE : COMPACT_PARTLY_WITHDRAWN_NOTE;
   // A second rewind can go further back, so the partial note is replaceable too.
   const withdraw = (text: string): string =>

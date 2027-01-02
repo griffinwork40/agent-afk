@@ -54,6 +54,8 @@ import {
   applyMicrocompactionFallback,
 } from '../shared/compaction.provider-helpers.js';
 
+import { isHarnessNote } from '../shared/harness-notes.js';
+import { isResumeBridge } from '../shared/resume-bridge.js';
 import { isToolImageFollowup } from './loop.js';
 import type { OpenAIMessage } from './messages.js';
 import { TRUNCATION_RECOVERY_PREFIX } from '../shared/truncation-recovery.js';
@@ -68,13 +70,22 @@ function toolCallsOf(msg: OpenAIMessage): OpenAIMessage['tool_calls'] {
  * True for real user input. Tool results are `role:'tool'`, not `'user'`.
  * Synthetic truncation-recovery nudges, persistent-mode nudges and tool-image
  * follow-ups carry `role:'user'` but are excluded so they are not treated as
- * compaction boundaries (see dispatch-append.ts for the same reasoning applied
- * to vitals notes).
+ * compaction boundaries. So do vitals notes and bridges in a session that
+ * started on Claude: `journal-adapter.ts` gives each its own user message.
  */
 export function isFreshUserTurn(msg: OpenAIMessage): boolean {
-  if (msg.role !== 'user') return false;
+  if (msg.role !== 'user' || isResumeBridge(msg)) return false;
   if (typeof msg.content !== 'string') return !isToolImageFollowup(msg);
-  return !msg.content.startsWith(TRUNCATION_RECOVERY_PREFIX) && !isPersistentNudge(msg.content);
+  return !msg.content.startsWith(TRUNCATION_RECOVERY_PREFIX)
+    && !isPersistentNudge(msg.content) && !isHarnessNote(msg.content);
+}
+
+/** Text the user typed after a screenshot round: steering is appended to the tool-image follow-up. */
+function queuedUserText(msg: OpenAIMessage): OpenAIMessage | undefined {
+  if (!isToolImageFollowup(msg) || !Array.isArray(msg.content)) return undefined;
+  const typed = msg.content.slice(1).flatMap((part) =>
+    part.type === 'text' && !isHarnessNote(part.text) ? [part.text] : []);
+  return typed.length > 0 ? { role: 'user', content: typed.join('\n\n') } : undefined;
 }
 
 /** Render one OpenAI message as a transcript block (speaker + flattened content). */
@@ -252,7 +263,9 @@ export const openaiCompactionOps: CompactionOps<OpenAIMessage> = {
     ];
   },
   countChars,
-  isRoundStart: (msg) => msg.role === 'assistant',
+  isRoundStart: (msg) => msg.role === 'assistant' && !isResumeBridge(msg),
+  isBridge: isResumeBridge,
+  queuedUserText,
   sizeChars,
 };
 

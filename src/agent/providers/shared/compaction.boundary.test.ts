@@ -6,8 +6,10 @@ import { describe, expect, it } from 'vitest';
 import type { ContentBlockParam, MessageParam } from '@anthropic-ai/sdk/resources';
 import { buildPersistentNudge } from '../../persistent/continuation.js';
 import { anthropicCompactionOps } from '../anthropic-direct/compact.js';
+import { repairOrphanToolUses } from '../anthropic-direct/query/repair-orphan-tool-uses.js';
 import { openaiCompactionOps } from '../openai-compatible/compact.js';
 import { toolImageFollowupMessage } from '../openai-compatible/loop.js';
+import { applyBeforeNextRound } from '../openai-compatible/query/turn-driver.steering.js';
 import type { OpenAIMessage } from '../openai-compatible/messages.js';
 import { COMPACT_IN_TURN_NOTE, COMPACT_SUMMARY_HEADER, runCompactionCore, type CompactionOps } from './compaction.js';
 import { planCompactionCut } from './compaction.boundary.js';
@@ -26,12 +28,15 @@ interface Wire<M> {
   answer(text: string): M;
   /** An assistant message calling `ids` in parallel, then every result. */
   round(ids: string[], resultSize?: number): M[];
+  /** What the live loop does to history in place before every request. */
+  beforeRequest(messages: M[]): void;
   /** Tool-call ids in order; results are prefixed with `=`. */
   ids(messages: readonly M[]): string[];
 }
 
 const anthropic: Wire<MessageParam> = {
   name: 'anthropic-direct',
+  beforeRequest: (messages) => { repairOrphanToolUses(messages); },
   ops: anthropicCompactionOps,
   user: (text) => ({ role: 'user', content: text }),
   answer: (text) => ({ role: 'assistant', content: text }),
@@ -45,6 +50,7 @@ const anthropic: Wire<MessageParam> = {
 
 const openai: Wire<OpenAIMessage> = {
   name: 'openai-compatible',
+  beforeRequest: () => undefined,
   ops: openaiCompactionOps,
   user: (text) => ({ role: 'user', content: text }),
   answer: (text) => ({ role: 'assistant', content: text }),
@@ -141,6 +147,36 @@ function suite<M>(w: Wire<M>): void {
       expectPaired(w.ids(messages));
     });
 
+    it('keeps the request when history repair has put a bridge before a later message', async () => {
+      const request = w.user('ORIGINAL OBJECTIVE');
+      const correction = w.user('use staging, not prod');
+      const messages = [request, ...rounds(0, 20), correction, ...rounds(20, 60)];
+      w.beforeRequest(messages);
+      expect((await compact(messages)).result.compacted).toBe(true);
+      expect(messages.slice(2, 4)).toEqual([request, correction]);
+
+      // The next request bridges the two carried messages; a second pass must still keep both.
+      w.beforeRequest(messages);
+      messages.push(...rounds(60, 160));
+      w.beforeRequest(messages);
+      expect((await compact(messages)).result.compacted).toBe(true);
+      expect(messages.slice(2, 4)).toEqual([request, correction]);
+      expect(w.ops.isRoundStart(messages[4]!)).toBe(true);
+      expect(messages.filter((m) => m === request || m === correction)).toHaveLength(2);
+      expectPaired(w.ids(messages));
+    });
+
+    it('never falls back to a cut that drops the request and frees almost nothing', async () => {
+      const request = w.user('ORIGINAL OBJECTIVE');
+      const messages = [
+        request, ...w.round(['a'], 200), w.user('CORRECTION'), ...w.round(['b'], 200), ...w.round(['huge'], 400_000),
+      ];
+      const before = [...messages];
+      const { result } = await compact(messages);
+      expect(result.compacted).toBe(false);
+      expect(messages).toEqual(before);
+    });
+
     it('frees one oversized round that an answer follows', async () => {
       const messages = [w.user('read it'), ...w.round(['huge'], 400_000), w.answer('read')];
       const { result } = await compact(messages);
@@ -220,6 +256,37 @@ describe('compaction cuts inside a long turn', () => {
     expect(messages[3]).toEqual({ role: 'user', content: [{ type: 'text', text: 'use staging, not prod' }] });
     expect(messages[4]!.role).toBe('assistant');
     expectPaired(anthropic.ids(messages));
+  });
+
+  it('openai-compatible: keeps text typed after a screenshot round', async () => {
+    const request = openai.user('ORIGINAL OBJECTIVE');
+    const call = { id: 's', name: 'browser_screenshot', input: {} };
+    const image = toolImageFollowupMessage(
+      [{ call, result: { content: 'ok', image: { mediaType: 'image/png', data: 'AAAA' } } }] as unknown as Parameters<typeof toolImageFollowupMessage>[0],
+      { vision: true },
+    )!;
+    const messages = [request, ...openai.round(['s'], 10), image];
+    applyBeforeNextRound(messages, 'use staging, not prod', undefined, undefined); // AFK_STEER_MODE=boundary
+    messages.push(...Array.from({ length: 40 }, (_, i) => openai.round([`t${i}`])).flat());
+    const result = await runCompactionCore<OpenAIMessage>({
+      messages, ops: openaiCompactionOps, keepLastN: 2, usedFraction: FULL,
+      summarize: async () => 'SUMMARY', isAborted: () => false,
+    });
+    expect(result.compacted).toBe(true);
+    expect(messages.slice(2, 4)).toEqual([request, { role: 'user', content: 'use staging, not prod' }]);
+  });
+
+  it('openai-compatible: tells tool images and vitals lines from user messages', () => {
+    const image = { type: 'image_url' as const, image_url: { url: 'data:image/png;base64,AAAA' } };
+    const fresh = (text: string): boolean =>
+      openaiCompactionOps.isFreshUserTurn({ role: 'user', content: [{ type: 'text', text }, image] });
+    expect(fresh('Image output from my phone, what is wrong here?')).toBe(true);
+    expect(fresh('Image output from the `browser_screenshot` tool call (referenced above):')).toBe(false);
+    expect(fresh('Image output from 2 tool calls (a, b):')).toBe(false);
+    expect(fresh('Image output from tool calls (referenced above):')).toBe(false); // resumed from the journal
+    const vitals = buildVitalsNote({ turnStartedAt: Date.now() } as Parameters<typeof buildVitalsNote>[0])!;
+    expect(openaiCompactionOps.isFreshUserTurn({ role: 'user', content: vitals })).toBe(false);
+    expect(openaiCompactionOps.isFreshUserTurn({ role: 'user', content: `${vitals}\nuse staging` })).toBe(true);
   });
 
   it('openai-compatible: drops old screenshots instead of carrying them as user messages', async () => {

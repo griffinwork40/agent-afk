@@ -4,7 +4,9 @@
  * compaction core and both providers' rewind handlers.
  */
 import { describe, expect, it } from 'vitest';
+import type { MessageParam } from '@anthropic-ai/sdk/resources';
 import { anthropicCompactionOps } from '../anthropic-direct/compact.js';
+import { repairOrphanToolUses } from '../anthropic-direct/query/repair-orphan-tool-uses.js';
 import { rewindConversationHistory, type RewindHandlerDeps } from '../anthropic-direct/query/rewind-conversation.js';
 import { openaiCompactionOps } from '../openai-compatible/compact.js';
 import { rewindOpenAIConversation } from '../openai-compatible/query/rewind-conversation.js';
@@ -79,6 +81,15 @@ describe.each([['anthropic-direct', anthropic], ['openai-compatible', openai]] a
     w.rewind(stepwise, 3);
     w.rewind(stepwise, 2);
     expect(notes(stepwise)).toEqual([COMPACT_WITHDRAWN_NOTE]);
+  });
+
+  it('to the correction, after history repair has put bridges between user messages', async () => {
+    const messages = await compacted();
+    if (w === anthropic) repairOrphanToolUses(messages as unknown as MessageParam[]);
+    const index = messages.findIndex((m) => m.content === 'CORRECTION');
+    expect(w.rewind(messages, index)).toMatchObject({ rewound: true });
+    expect(messages.some((m) => m.content === 'REQUEST')).toBe(true);
+    expect(notes(messages)).toEqual([COMPACT_PARTLY_WITHDRAWN_NOTE]);
   });
 
   it('handles a summary stored as text blocks, as after a resume', async () => {

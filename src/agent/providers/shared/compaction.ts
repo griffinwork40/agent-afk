@@ -421,11 +421,13 @@ export interface CompactionOps<M> {
   /** Approximate character count of a message's content (for the saved-tokens estimate). */
   countChars(msg: M): number;
   /**
-   * True when `msg` is an assistant message, i.e. a tool round (or a final
+   * True when `msg` is a real assistant message (not a bridge), i.e. a tool round (or a final
    * answer) starts here. A kept tail may begin at one without orphaning a tool
    * result, because every result follows the assistant message that asked for it.
    */
   isRoundStart(msg: M): boolean;
+  /** True for a filler message that history repair put between two messages of one role. */
+  isBridge?(msg: M): boolean;
   /**
    * User text stored inside a tool-result message, as its own user message.
    * Omit it when the provider always stores user text separately.

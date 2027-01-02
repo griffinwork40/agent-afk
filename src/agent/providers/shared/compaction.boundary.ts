@@ -142,15 +142,15 @@ export function planCompactionCut<M>(
 ): CompactionCut<M> {
   const base = findCompactionBoundaryAdaptive(messages, keepLastN, ops, usedFraction, shrinkAtFraction);
   if (usedFraction < shrinkAtFraction) return { boundary: base, pinned: [] };
-  const boundary = relieveHeavyTail(messages, base, ops);
-  if (boundary <= 0) return { boundary, pinned: [] };
-  const pinned = userMessagesOfCutTurn(messages, boundary, ops);
-  // Everything before the cut would be carried over: a summary frees nothing.
-  if (pinned.length === boundary) return { boundary: 0, pinned: [] };
   const size = (list: ReadonlyArray<M>): number => list.reduce((sum, m) => sum + ops.sizeChars(m), 0);
-  const freed = size(messages.slice(0, boundary)) - size(pinned);
-  if (boundary !== base && pinned.length > 0 && freed < MIN_IN_TURN_FREED_CHARS) return { boundary: base, pinned: [] };
-  return { boundary, pinned };
+  /** The cut at `boundary`, or `undefined` when it splits a turn and frees too little. */
+  const cutAt = (boundary: number): CompactionCut<M> | undefined => {
+    const pinned = boundary > 0 ? userMessagesOfCutTurn(messages, boundary, ops) : [];
+    if (pinned.length === 0) return { boundary, pinned };
+    const freed = size(messages.slice(0, boundary)) - size(pinned);
+    return freed < MIN_IN_TURN_FREED_CHARS ? undefined : { boundary, pinned };
+  };
+  return cutAt(relieveHeavyTail(messages, base, ops)) ?? cutAt(base) ?? { boundary: 0, pinned: [] };
 }
 
 /** Move `base` later when the tail it keeps is too large; `base` when no later cut exists. */
@@ -179,10 +179,12 @@ function relieveHeavyTail<M>(messages: ReadonlyArray<M>, base: number, ops: Comp
 
 /**
  * User messages of the turn that `boundary` cuts through, oldest first, with
- * text stored beside tool results lifted into a message of its own; empty when `boundary` starts a turn. A turn starts at a fresh user message
- * that opens history or follows an assistant message. One that follows a tool
- * result was typed while the turn was running, or after an interrupt; history
- * does not tell those apart, and carrying one message too many is harmless.
+ * text stored beside tool results lifted into a message of its own; empty when
+ * `boundary` starts a turn. A turn starts at a fresh user message that opens
+ * history or follows an assistant message, ignoring bridges. One that follows a
+ * tool result was typed while the turn was running, or after an interrupt;
+ * history does not tell those apart, and carrying one message too many is
+ * harmless.
  */
 function userMessagesOfCutTurn<M>(messages: ReadonlyArray<M>, boundary: number, ops: CompactionOps<M>): M[] {
   const isFresh = (i: number): boolean => {
@@ -190,8 +192,11 @@ function userMessagesOfCutTurn<M>(messages: ReadonlyArray<M>, boundary: number, 
     return msg !== undefined && ops.isFreshUserTurn(msg);
   };
   const startsTurn = (i: number): boolean => {
-    const previous = messages[i - 1];
-    return isFresh(i) && (previous === undefined || ops.isRoundStart(previous));
+    if (!isFresh(i)) return false;
+    let p = i - 1;
+    while (p >= 0 && ops.isBridge?.(messages[p]!) === true) p--;
+    const previous = messages[p];
+    return previous === undefined || ops.isRoundStart(previous);
   };
   const found: M[] = [];
   if (startsTurn(boundary)) return found;
