@@ -47,7 +47,7 @@ Input is limited to 10 MiB (10,485,760 bytes). Trailing newline characters are r
 | `--format json` | Print the final response as a JSON object. |
 | `--format stream-json` | Emit newline-delimited events during the run. |
 | `--max-budget-usd 2.00` | Set the session cost ceiling in USD. |
-| `--permission-mode default` | Override the configured permission mode. |
+| `--permission-mode plan` | Override the configured permission mode for this run. `plan` refuses file-writing tools and recognized mutating shell commands in the main session; it is not a sandbox. |
 | `--mcp-config tools.json` | Merge an additional MCP configuration at highest priority. |
 | `--worktree` | Run in a separate git checkout. |
 | `--worktree-base HEAD` | Base that checkout on your current local commit. |

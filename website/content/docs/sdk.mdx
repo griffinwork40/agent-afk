@@ -544,8 +544,8 @@ and the tool you meant to block still runs.
 
 The helper's `ask` rule falls through to allow if you omit `onAsk`. Provide a handler when approval must be mandatory.
 
-For coarser control, set `permissionMode` on the config (`'default'`, `'acceptEdits'`,
-`'plan'`, `'bypassPermissions'`). See [Permissions](/configuration/permissions) for the full
+For coarser control, set `permissionMode` on the config (`'plan'`, `'acceptEdits'`,
+`'bypassPermissions'`). See [Permissions](/configuration/permissions) for the full
 model.
 
 ## Streaming event reference
@@ -584,7 +584,7 @@ helpers). Commonly used fields:
 | `customTools` | `CustomToolDef[]` | In-process tools from `tool()` |
 | `executors` | `SessionExecutors` | Opt-in dispatch bundle, one per session |
 | `canUseTool` | `CanUseTool` | Per-call permission hook |
-| `permissionMode` | `PermissionMode` | `default` / `acceptEdits` / `plan` / `bypassPermissions` |
+| `permissionMode` | `PermissionMode` | `plan` / `acceptEdits` / `bypassPermissions` |
 | `maxBudgetUsd` | `number` | Throw `BudgetExceededError` past this spend |
 | `abortSignal` | `AbortSignal` | External cancellation |
 | `provider` | `ModelProvider` | Inject a custom/mock backend |
