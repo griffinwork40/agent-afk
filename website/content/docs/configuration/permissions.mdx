@@ -28,7 +28,7 @@ In an interactive session, **Shift+Tab** cycles between `plan` and `bypassPermis
 
 ## What path approval covers
 
-In `plan` mode, path approval works only when the session is tied to a directory. To get that in the terminal, start a new session with `--worktree`. Do not count on it otherwise: many `afk` and `afk chat` sessions, including plain launches, are not tied to a directory, so in either mode they can read files outside the folder you started in without a prompt.
+In `plan` mode, path approval works only when the session is tied to a directory. To get that in the terminal, start a new session in a named worktree: `afk --worktree my-task --permission-mode plan`. Do not count on it otherwise: many `afk` and `afk chat` sessions, including plain launches, are not tied to a directory, so in either mode they can read files outside the folder you started in without a prompt.
 
 Where path approval applies, `read_file`, `write_file`, `edit_file`, `list_directory`, `glob`, and `grep` check granted roots. The session's directory is granted. For an outside path, you can allow once, allow for the session, persist a grant for later sessions, or deny. Use `/allow-dir` to grant a directory in advance; forked subagents cannot answer an interactive path prompt, so authorize access in the parent first. Noninteractive requests cannot answer a prompt.
 
@@ -56,7 +56,7 @@ Both exceptions are **read-only**. Writes to `~/.afk/config` are blocked on ever
 Add your own protected paths with `AFK_READ_DENYLIST` (colon-separated absolute paths; a leading `~/` is expanded). Operator entries are matched before the exceptions, so `AFK_READ_DENYLIST=~/.afk/config/mcp.json` re-protects the registry if yours holds inline secrets. Built-in entries always apply and cannot be removed.
 
 <Callout type="warn">
-Unrestricted mode grants broad file access. For work on untrusted code, use a disposable environment or isolated worktree, and start with `--worktree --permission-mode plan` if you need path prompts. Built-in credential protections do not replace an OS sandbox.
+Unrestricted mode grants broad file access. For work on untrusted code, use a disposable environment or isolated worktree, and start with `--worktree my-task --permission-mode plan` if you need path prompts. Built-in credential protections do not replace an OS sandbox.
 </Callout>
 
 ## Hook controls are separate
