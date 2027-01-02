@@ -12,7 +12,7 @@ AFK combines permission policy, tool-specific checks, hooks, retry guards, and r
 | `bypassPermissions` | The baseline. No path containment or out-of-root approval for file tools. |
 | `plan` | Adds a planning gate that restricts mutating work. |
 
-New CLI installations with no configured permission mode start in `bypassPermissions`, not `default`. Bypass does not mean every other hook or guard is disabled. See [permissions](/configuration/permissions) for mode selection, bash restrictions, and the exact boundaries.
+New CLI installations with no configured permission mode start in `bypassPermissions`. Bypass does not mean every other hook or guard is disabled. See [permissions](/configuration/permissions) for mode selection, bash restrictions, and the exact boundaries.
 
 <Callout type="warn">
 A git worktree isolates repository changes, not network access, credentials, or the rest of the machine. For stronger containment, use an OS-level isolation boundary and narrowly scoped credentials. Shell-command classification is best effort, not proof that an arbitrary script is harmless.
