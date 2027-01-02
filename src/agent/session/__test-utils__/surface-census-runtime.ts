@@ -161,6 +161,8 @@ export class SurfaceRuntime {
       // here every model is let through so the census still sees which provider is built.
       webSessionsAreRouted: () => false, assertWebModel: () => {}, webModelRefusal: () => undefined,
       guardModelSwitch: () => {}, webFastModeContext: () => ({}), slotKeyIsForeign: () => false,
+      // Needs real node:net. The census endpoint is never a vendor's own API.
+      classifyEndpoint: () => 'custom', OFFICIAL_API_HOSTS: {},
       replCanAutoWake: () => true, isAutoDeliverEnabled: () => true,
       resolveTopLevelAutoCompact: () => ({ threshold: 0.45 }),
       topLevelAutoCompactFor: (v: unknown) => v ?? { threshold: 0.45 },

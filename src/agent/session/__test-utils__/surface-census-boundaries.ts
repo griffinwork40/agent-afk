@@ -2,6 +2,7 @@
 // A new/moved helper must be executed as a real module or explicitly reviewed
 // here; reusing a familiar export name in an unreviewed module must not pass.
 export const boundaries = new Set([
+  'agent/auth/credential-endpoint.ts',
   'agent/auth/credential-source.ts',
   'agent/background-registry.ts',
   'agent/background-summarizer.ts',

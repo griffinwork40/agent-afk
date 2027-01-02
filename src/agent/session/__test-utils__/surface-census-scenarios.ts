@@ -19,7 +19,7 @@ const modules: Record<Surface, string[]> = {
 };
 
 // Pure helpers any surface may import; executed for real, not faked.
-const pureHelpers = ['config/env-helpers.ts', 'agent/auth/credential-endpoint.ts'];
+const pureHelpers = ['config/env-helpers.ts'];
 
 // Each probe supplies non-empty optional capabilities and a distinct session cwd.
 // This is a builder census, not an end-to-end CLI/bot/daemon startup simulation.

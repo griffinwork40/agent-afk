@@ -29,6 +29,7 @@ import { useTmpAfkHome } from '../../agent/journal/__test-utils__/helpers.js';
 import { anthropicText, openaiText, runTurn, uninstallWire } from '../../agent/session/__test-utils__/model-fallback-wire.js';
 import { applyManagerApiKeyFallback } from '../../agent/tools/child-credential.js';
 import { providerForModel } from '../../agent/providers/index.js';
+import { _resetConfigCache, loadConfig } from '../config.js';
 import { getJsonConfigPath } from '../../paths.js';
 import { buildAcpSession, closeAcpSession } from './acp.session.js';
 
@@ -41,6 +42,7 @@ let clients: Array<Record<string, unknown>> = [];
 beforeEach(() => {
   clients = [];
   resetSlotBindings();
+  _resetConfigCache();
   for (const name of ['AFK_PROVIDER', 'AFK_LOCAL_API_KEY', 'AFK_OPENAI_BASE_URL', 'CLAUDE_CODE_OAUTH_TOKEN']) vi.stubEnv(name, '');
   vi.stubEnv('ANTHROPIC_API_KEY', 'SYNTHETIC-ANTHROPIC');
   __setAnthropicClientFactory(((opts: Record<string, unknown>) => {
@@ -48,7 +50,7 @@ beforeEach(() => {
     return { messages: { create: () => (async function* () { yield* anthropicText(MODEL, 'ok'); })() } };
   }) as never);
 });
-afterEach(() => { uninstallWire(); resetSlotBindings(); vi.unstubAllEnvs(); });
+afterEach(() => { uninstallWire(); resetSlotBindings(); _resetConfigCache(); vi.unstubAllEnvs(); });
 
 it.each([
   [LOCAL, { baseURL: LOCAL, apiKey: 'local' }],
@@ -90,7 +92,8 @@ it.each([
   ['medium', CHATGPT_BACKEND_BASE_URL, 'SYNTHETIC-LOGIN'], // a tier that names chatgpt-oauth
 ])('does not send the ChatGPT login of %s to AFK_OPENAI_BASE_URL', async (model, baseURL, apiKey) => {
   mkdirSync(dirname(getJsonConfigPath()), { recursive: true });
-  writeFileSync(getJsonConfigPath(), JSON.stringify({ models: { medium: { id: 'gpt-5.5', provider: 'chatgpt-oauth' } } }));
+  writeFileSync(getJsonConfigPath(), JSON.stringify({ models: { medium: { id: 'gpt-5.6', provider: 'chatgpt-oauth' } } }));
+  loadConfig(); // the CLI installs the tiers before it starts ACP
   const home = mkdtempSync(join(tmpdir(), 'acp-endpoint-home-'));
   mkdirSync(join(home, '.codex'));
   writeFileSync(join(home, '.codex', 'auth.json'), JSON.stringify({ auth_mode: 'chatgpt', tokens: { access_token: 'SYNTHETIC-LOGIN' } }));
