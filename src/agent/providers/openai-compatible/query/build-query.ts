@@ -12,8 +12,7 @@
 import type { AgentConfig } from '../../../types/config-types.js';
 import type { ProviderUserTurn } from '../../../provider.js';
 import { resolveModelId } from '../../../session/model-resolution.js';
-import type { AuthResolverDeps } from '../auth.js';
-import { resolveOpenAIAuthForEndpoint } from '../endpoint-auth.js';
+import { resolveOpenAIAuth, type AuthResolverDeps } from '../auth.js';
 import type { ToolDispatcher } from '../../anthropic-direct/tool-dispatcher.js';
 import { OpenAICompatibleQuery } from '../query.js';
 import type { OpenAICompatibleQueryOptions } from './query-options.js';
@@ -50,7 +49,7 @@ export function buildQueryFromConfig(
     fastTier?: FastTierOptions;
   } = {},
 ): OpenAICompatibleQuery {
-  const auth = resolveOpenAIAuthForEndpoint(config.apiKey, options.baseURL, options.authDeps, config.forceChatgptOAuth ?? false);
+  const auth = resolveOpenAIAuth(config.apiKey, options.authDeps, config.forceChatgptOAuth ?? false);
   const synthesizedSessionId =
     options.sessionIdOverride ??
     config.resume ??

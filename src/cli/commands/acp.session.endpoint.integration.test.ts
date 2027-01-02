@@ -88,9 +88,10 @@ it.each(['', OTHER])('refuses a slot whose key belongs to another provider than 
 });
 
 it.each([
-  ['gpt-5.5', OTHER, 'local'],
-  ['medium', CHATGPT_BACKEND_BASE_URL, 'SYNTHETIC-LOGIN'], // a tier that names chatgpt-oauth
-])('does not send the ChatGPT login of %s to AFK_OPENAI_BASE_URL', async (model, baseURL, apiKey) => {
+  ['gpt-5.5', '', CHATGPT_BACKEND_BASE_URL, 'SYNTHETIC-LOGIN'],
+  ['gpt-5.5', 'SYNTHETIC-OPENAI', undefined, 'SYNTHETIC-OPENAI'], // the tier below keeps the session off the gateway
+  ['medium', 'SYNTHETIC-OPENAI', CHATGPT_BACKEND_BASE_URL, 'SYNTHETIC-LOGIN'], // the chatgpt-oauth tier itself
+])('%s with OPENAI_API_KEY=%j never sends the ChatGPT login to AFK_OPENAI_BASE_URL', async (model, openaiKey, baseURL, apiKey) => {
   mkdirSync(dirname(getJsonConfigPath()), { recursive: true });
   writeFileSync(getJsonConfigPath(), JSON.stringify({ models: { medium: { id: 'gpt-5.6', provider: 'chatgpt-oauth' } } }));
   loadConfig(); // the CLI installs the tiers before it starts ACP
@@ -99,6 +100,7 @@ it.each([
   writeFileSync(join(home, '.codex', 'auth.json'), JSON.stringify({ auth_mode: 'chatgpt', tokens: { access_token: 'SYNTHETIC-LOGIN' } }));
   for (const name of ['HOME', 'USERPROFILE']) vi.stubEnv(name, home);
   for (const name of ['OPENAI_API_KEY', 'CODEX_API_KEY', 'AFK_LOCAL_BASE_URL', 'AFK_OPENAI_USE_RESPONSES']) vi.stubEnv(name, '');
+  vi.stubEnv('OPENAI_API_KEY', openaiKey);
   vi.stubEnv('AFK_OPENAI_BASE_URL', OTHER);
   __setOpenAIClientFactory(((opts: Record<string, unknown>) => {
     clients.push(opts);
@@ -110,4 +112,20 @@ it.each([
     try { await runTurn(handle.session, 'synthetic prompt'); } finally { await closeAcpSession(handle); }
   } finally { rmSync(home, { recursive: true, force: true }); }
   expect(clients.map((c) => ({ baseURL: c['baseURL'], apiKey: c['apiKey'] }))).toEqual([{ baseURL, apiKey }]);
+});
+
+it.each(['ft:gpt-4o-mini:acme::x', 'chatgpt-4o-latest'])('starts on a keyed tier whose id it does not recognise (%s) and keeps that key', async (id) => {
+  for (const name of ['AFK_LOCAL_BASE_URL', 'OPENAI_BASE_URL', 'CODEX_API_KEY']) vi.stubEnv(name, '');
+  vi.stubEnv('AFK_PROVIDER', 'openai');
+  vi.stubEnv('OPENAI_API_KEY', 'SYNTHETIC-OTHER-ACCOUNT');
+  vi.stubEnv('AFK_MODEL_MEDIUM', id);
+  vi.stubEnv('AFK_MODEL_MEDIUM_API_KEY', 'SYNTHETIC-SLOT');
+  __setOpenAIClientFactory(((opts: Record<string, unknown>) => {
+    clients.push(opts);
+    const create = async () => (async function* () { yield* openaiText('ok'); })();
+    return { responses: { create }, chat: { completions: { create } } };
+  }) as never);
+  const handle = await buildAcpSession({ model: 'medium', maxTurns: 10, cwd: process.cwd() });
+  try { await runTurn(handle.session, 'synthetic prompt'); } finally { await closeAcpSession(handle); }
+  expect(clients.map((c) => c['apiKey'])).toEqual(['SYNTHETIC-SLOT']);
 });

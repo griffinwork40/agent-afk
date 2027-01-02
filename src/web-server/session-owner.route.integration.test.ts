@@ -31,6 +31,7 @@ vi.mock('../agent/session/wire-executors.js', () => ({
 }));
 vi.mock('../utils/debug.js', () => ({ debugLog: vi.fn() }));
 
+import { endpointKeysOpt } from '../agent/auth/endpoint-keys.js';
 import { SessionOwner } from './session-owner.js';
 import type { WebSessionControl } from './session-owner.control.js';
 import { createWebSlashContext } from './slash-context.web.js';
@@ -348,18 +349,20 @@ describe('a ChatGPT login in ~/.codex/auth.json and no OpenAI key', () => {
   });
   afterEach(() => { rmSync(home, { recursive: true, force: true }); });
 
-  it('is not sent to AFK_OPENAI_BASE_URL: the gateway gets the placeholder', async () => {
+  it('is not sent to AFK_OPENAI_BASE_URL: without a key for it, the chat and its children stay on ChatGPT', async () => {
     vi.stubEnv('AFK_OPENAI_BASE_URL', OTHER);
     expect(await createAndSend(newOwner(), 'gpt-5.5')).toBeUndefined();
-    expect(sent).toEqual([{ wire: 'openai', baseURL: OTHER, key: 'local', model: 'gpt-5.5' }]);
+    expect(sent[0]).toMatchObject({ baseURL: CHATGPT_BACKEND_BASE_URL, key: 'SYNTHETIC-LOGIN' });
+    expect(wired.calls[0]).not.toHaveProperty('openaiBaseUrl');
   });
 
   it('is not sent after the gateway answers 401 and codex has written a newer login', async () => {
     vi.stubEnv('AFK_OPENAI_BASE_URL', OTHER);
+    vi.stubEnv('OPENAI_API_KEY', OPENAI_KEY);
     rejectOpenAI = () => { login('SYNTHETIC-LOGIN-2'); return Object.assign(new Error('unauthorized'), { status: 401 }); };
     await createAndSend(newOwner(), 'gpt-5.5');
     expect(sent.length).toBeGreaterThan(0);
-    expect([...new Set(sent.map((s) => s.key))]).toEqual(['local']);
+    expect([...new Set(sent.map((s) => [s.baseURL, s.key].join()))]).toEqual([`${OTHER},${OPENAI_KEY}`]);
   });
 
   it('still goes to the ChatGPT backend when no endpoint is set', async () => {
@@ -370,14 +373,17 @@ describe('a ChatGPT login in ~/.codex/auth.json and no OpenAI key', () => {
   it.each([
     [undefined, CHATGPT_BACKEND_BASE_URL, false],
     [LOCAL, LOCAL, true], // the operator paired this login with this URL
-  ])('a chatgpt-oauth tier with URL %s ignores AFK_OPENAI_BASE_URL', async (baseUrl, expected, custom) => {
+  ])('a chatgpt-oauth tier with URL %s ignores AFK_OPENAI_BASE_URL, also when there is a key for it', async (baseUrl, expected, custom) => {
     vi.stubEnv('AFK_OPENAI_BASE_URL', OTHER);
+    vi.stubEnv('OPENAI_API_KEY', OPENAI_KEY);
     fallback.tiers = { medium: { id: 'gpt-5.5', provider: 'chatgpt-oauth', ...(baseUrl !== undefined ? { baseUrl } : {}) } };
     const owner = newOwner();
     const { id } = await owner.create({ model: 'medium' });
     await turn(owner, id);
     expect(sent.length).toBeGreaterThan(0);
     for (const s of sent) expect(s).toMatchObject({ baseURL: expected, key: 'SYNTHETIC-LOGIN' });
+    // Children can run on that tier too, so they get the gateway only when the tier has its own URL.
+    expect(wired.calls[0]!['openaiBaseUrl']).toBe(baseUrl === undefined ? undefined : OTHER);
     expect(fast(owner, id).reason === 'custom-endpoint').toBe(custom);
   });
 });
@@ -419,6 +425,7 @@ describe('AFK_LOCAL_BASE_URL', () => {
     expect(opts.apiKey).toBeUndefined();
     expect(opts.resolveApiKeyForModel('claude-haiku-5-5')).toBeUndefined();
     expect(opts.resolveApiKeyForModel('gpt-4o')).toBe(OPENAI_KEY);
+    expect(endpointKeysOpt(opts.resolveApiKeyForModel).endpointKeys?.baseUrl).toBe(LOCAL); // for their retries
   });
 
   it.each(['', '  '])('still refuses an empty model name (%j)', async (model) => {

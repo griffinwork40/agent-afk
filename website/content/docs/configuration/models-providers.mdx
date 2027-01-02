@@ -83,8 +83,6 @@ per-slot `provider` override set in `afk.config.json`'s `models` block (see
 credential (`~/.codex/auth.json`, written by `codex login` — see
 [ChatGPT-subscription OAuth](/configuration/api-keys#chatgpt-subscription-oauth))
 for **that tier only** — regardless of `OPENAI_API_KEY` / `CODEX_API_KEY`.
-The tier goes to ChatGPT even when `AFK_OPENAI_BASE_URL` is set, unless it has its
-own `baseUrl`.
 
 This lets a ChatGPT-subscription model, a separately-keyed OpenAI model, and
 an Anthropic model coexist in the same session and `/model`-switch between
@@ -291,11 +289,6 @@ afk i
 The OpenAI SDK appends `/chat/completions` itself, so do not include that path
 in `AFK_OPENAI_BASE_URL`. A value ending in `/chat/completions` is stripped at
 config-load time with a one-shot warning.
-
-The endpoint receives `OPENAI_API_KEY` or `CODEX_API_KEY`. If neither is set and
-AFK finds only what `codex login` stored in `~/.codex/auth.json` (a ChatGPT login
-or an API key), it sends the placeholder key `local` instead. Servers that do not check keys keep working. A
-gateway that does needs its own key in `OPENAI_API_KEY`.
 
 For different endpoints per capability tier, use per-slot base URLs — see
 [Model Slots](/configuration/model-slots).

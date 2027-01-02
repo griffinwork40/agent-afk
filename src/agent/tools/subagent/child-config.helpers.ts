@@ -6,6 +6,7 @@
  * @module agent/tools/subagent/child-config.helpers
  */
 
+import { endpointKeysOpt } from '../../auth/endpoint-keys.js';
 import type { ModelProvider } from '../../provider.js';
 import { CHILD_ALLOWED_TOOLS, buildSkillRestrictedProvider, createStubParentSession } from '../nesting.js';
 import { resolveAgentToolAccess } from '../../agents/index.js';
@@ -366,7 +367,7 @@ export function wireChildNesting(w: WireChildNestingArgs): WireChildNestingResul
  */
 export function buildNestedChildManager(
   args: Pick<BuildChildConfigArgs,
-    'defaultConfig' | 'childInheritedReadRoots' | 'traceWriter' | 'surface' | 'workspaceStore' |
+    'resolveApiKeyForModel' | 'childInheritedReadRoots' | 'traceWriter' | 'surface' | 'workspaceStore' |
     'parentRootSessionId' | 'hookRegistry' | 'onSubagentSucceeded' | 'parentBillingStreams'>,
   signal: AbortSignal,
   currentCwd: string | undefined,
@@ -374,8 +375,7 @@ export function buildNestedChildManager(
 ): SubagentManager {
   return new SubagentManager({
     parentAbortSignal: signal,
-    // The session's endpoint, not the child's: a model-fallback retry leaves the child's tier.
-    ...(args.defaultConfig.baseUrl !== undefined ? { baseUrl: args.defaultConfig.baseUrl } : {}),
+    ...endpointKeysOpt(args.resolveApiKeyForModel),
     ...(sessionModel !== undefined ? { sessionModel } : {}),
     ...(args.onSubagentSucceeded !== undefined ? { onSubagentSucceeded: args.onSubagentSucceeded } : {}),
     ...(currentCwd !== undefined ? { cwd: currentCwd } : {}),

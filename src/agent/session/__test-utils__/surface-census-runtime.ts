@@ -163,6 +163,7 @@ export class SurfaceRuntime {
       guardModelSwitch: () => {}, webFastModeContext: () => ({}), slotKeyIsForeign: () => false,
       // Needs real node:net. The census endpoint is never a vendor's own API.
       classifyEndpoint: () => 'custom', OFFICIAL_API_HOSTS: {},
+      loadOpenAICredential: () => undefined, getSlotBindings: () => ({}), bindKeysToEndpoint: (resolve: unknown) => resolve,
       replCanAutoWake: () => true, isAutoDeliverEnabled: () => true,
       resolveTopLevelAutoCompact: () => ({ threshold: 0.45 }),
       topLevelAutoCompactFor: (v: unknown) => v ?? { threshold: 0.45 },

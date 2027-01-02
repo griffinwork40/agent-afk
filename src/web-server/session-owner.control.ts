@@ -5,8 +5,7 @@ import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { clearConversation } from '../agent/session-control/index.js';
 import { FastModeController } from '../agent/fast-mode.js';
-import { resolveModelId } from '../agent/session/model-resolution.js';
-import { webFastModeContext } from './session-owner.route.js';
+import { servingModel, webFastModeContext } from './session-owner.route.js';
 import { SessionLedgerWriter, type LedgerPayload } from '../agent/session-ledger.js';
 import { projectJournalMessages, readLedgerCostTotals, readLedgerToolDurations, readProjectionMessages } from './session-owner.projection.js';
 import { archiveSessionLedger } from './ledger-archive.js';
@@ -57,15 +56,8 @@ export class WebSessionControl {
       ...(this.broadcastSubagentModel !== undefined
         ? { setDefaultSubagentModel: this.broadcastSubagentModel }
         : {}),
-      getFastModeContext: () => webFastModeContext(this.servingModel()),
+      getFastModeContext: () => webFastModeContext(servingModel(this.session, String(this.stats.model))),
     };
-  }
-
-  /** The model the next request goes to: `stats.model` is not updated by an automatic fallback. */
-  private servingModel(): string {
-    const metadata = this.session.getSessionMetadata();
-    const to = metadata.modelFallback?.to;
-    return to !== undefined && resolveModelId(to) === metadata.model ? to : String(this.stats.model);
   }
 
   /** Drain helper receives this saver WITHOUT its legacy second stats update. */

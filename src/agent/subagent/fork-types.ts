@@ -312,6 +312,8 @@ export interface SubagentManagerOptions {
    * falling back to api.anthropic.com.
    */
   baseUrl?: string;
+  /** Endpoint and keys a model-fallback retry must stay on. See `auth/endpoint-keys.ts`. */
+  endpointKeys?: import('../auth/endpoint-keys.js').EndpointKeys;
   /**
    * The model the parent session runs — i.e. the model {@link apiKey} was
    * resolved for. The manager derives the parent's *provider* from it (via

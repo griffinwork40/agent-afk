@@ -135,6 +135,8 @@ Browser chats run on Anthropic models, or on the Anthropic-compatible server set
 
 Switching to a tier that has its own endpoint or key needs a new chat.
 
+GPT child agents, and GPT chats when `models.fallback` is set, use `AFK_OPENAI_BASE_URL` if `OPENAI_API_KEY` or `CODEX_API_KEY` is set. Without one of those keys, or with a `provider: "chatgpt-oauth"` tier that has no `baseUrl`, AFK ignores the variable and uses OpenAI, so a ChatGPT login never reaches another server. `afk acp` follows the same rules, except that its GPT `compose` nodes can still go to OpenAI directly.
+
 ## Authentication and network safety
 
 <Callout type="warn">

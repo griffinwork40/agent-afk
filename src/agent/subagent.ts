@@ -96,6 +96,7 @@ export class SubagentManager {
   // Plain-string callers are wrapped at construction for backward compat.
   private readonly parentApiKey: (() => string | undefined) | undefined;
   private readonly parentBaseUrl: string | undefined;
+  private readonly endpointKeys: SubagentManagerOptions['endpointKeys'];
   // Derived once from options.parentModel (constructor). Source of truth for
   // the both-direction cross-provider credential gate in forkSubagent —
   // avoids guessing the parent's provider from the key's shape at fork time.
@@ -153,6 +154,7 @@ export class SubagentManager {
     // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-explicit-any
     this.parentApiKey = effectiveKey === undefined ? undefined : typeof effectiveKey === 'function' ? effectiveKey : (() => effectiveKey as string);
     this.parentBaseUrl = options.baseUrl;
+    this.endpointKeys = options.endpointKeys;
     this.parentProvider =
       effectiveModel !== undefined ? providerForModel(effectiveModel) : undefined;
     this.parentModel = options.sessionModel ?? effectiveModel; // #652 substitute: the model the session runs
@@ -490,7 +492,7 @@ export class SubagentManager {
     // Default-tier model fallback (single choke point for every fork path):
     // see ./subagent/handle.model-fallback.ts.
     handle._modelFallback = buildForkModelFallback({
-      options, childConfig, id, parentApiKey: this.parentApiKey?.(), parentBaseUrl: this.parentBaseUrl, parentProvider: this.parentProvider, workspaceStore: this.workspaceStore,
+      options, childConfig, id, parentApiKey: this.parentApiKey?.(), parentBaseUrl: this.parentBaseUrl, endpointKeys: this.endpointKeys, parentProvider: this.parentProvider, workspaceStore: this.workspaceStore,
     });
     // #3961: publish each stream into the root registry the moment it starts, so
     // a depth-2+ handle still ACTIVE in a nested manager is visible at seal.

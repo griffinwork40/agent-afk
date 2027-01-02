@@ -30,13 +30,10 @@
  */
 
 import { providerForModel } from '../providers/index.js';
-import { CHATGPT_BACKEND_BASE_URL } from '../providers/openai-compatible/responses-config.js';
-import { normalizeProviderId, type ProviderId } from '../providers/provider-id.js';
 import { sameCredentialFamily } from '../tools/child-credential.js';
 import { slotEndpointPlaceholderKey, xaiSlotNeedsKeyMode } from './slot-endpoint-key.js';
 import { getSlotBindings, resolveBinding, SLOT_NAMES, type ModelSlots } from './model-slots.js';
 import { explicitSlotRoute } from './slot-route.js';
-import { slotKeyIsForeign } from './slot-key-owner.js';
 import type { AgentConfig } from '../types.js';
 
 /** The session-config fields {@link applySlotCredentials} may mutate. */
@@ -84,13 +81,11 @@ type ConfigWithRecord = SlotCredentialTarget & { [PRE_SLOT]?: PreSlotCredentials
  * endpoint of its own has nothing to undo, and its key stays the session's key.
  * Safe to call again on the same config or a copy of it.
  */
-export function applyStartupSlotCredentials(
-  config: SlotCredentialTarget & { readonly provider?: { readonly name: string } },
-): void {
+export function applyStartupSlotCredentials(config: SlotCredentialTarget): void {
   const target = config as ConfigWithRecord;
   const before = preSlotCredentials(config);
   Object.assign(target, before);
-  applySlotCredentials(target, undefined, normalizeProviderId(config.provider?.name));
+  applySlotCredentials(target);
   // Read from the binding, not by comparing URLs: a slot can name the same URL
   // the session already had and still clear the key.
   const slotHasEndpoint = resolveBinding(target.model).baseUrl !== undefined;
@@ -143,16 +138,12 @@ export function slotDecidesKey(model: string | undefined): boolean {
  *     cloud tier with no per-slot key keeps the resolved credential.
  *   - baseUrl: routed to `config.baseUrl` (Anthropic) or `config.openaiBaseUrl`
  *     (OpenAI) per the resolved provider.
- *     A `chatgpt-oauth` tier without one goes to ChatGPT itself: its login must
- *     not follow a global `AFK_OPENAI_BASE_URL` to a gateway.
  *
  * @param config   Session config to mutate (`model` is the input alias/id).
  * @param bindings Optional explicit bindings (tests); defaults to the installed
  *                 process-global table.
- * @param actual   The provider the session really runs on, when known. Without
- *                 it `--provider` is invisible here and `AFK_PROVIDER` decides.
  */
-export function applySlotCredentials(config: SlotCredentialTarget, bindings?: ModelSlots, actual?: ProviderId): void {
+export function applySlotCredentials(config: SlotCredentialTarget, bindings?: ModelSlots): void {
   const table = bindings ?? getSlotBindings();
   // Contract: use resolveBinding (not slotForInput) so a raw id equal to a
   // slot's configured `id` (e.g. "qwen-3.8-27b") is treated as that slot and
@@ -181,12 +172,9 @@ export function applySlotCredentials(config: SlotCredentialTarget, bindings?: Mo
     return;
   }
 
-  const named = providerForModel(config.model, bindings ? { slots: bindings } : undefined);
-  // Contract: `route` follows the slot, never `actual`. The global key in
-  // `config.apiKey` was resolved for `named`, so the clear below must fire for
-  // that vendor even when the session runs on another one (`--provider`).
-  const route = explicitSlotRoute(binding.provider) ?? named;
-  const wire = actual ?? named;
+  const route =
+    explicitSlotRoute(binding.provider) ??
+    providerForModel(config.model, bindings ? { slots: bindings } : undefined);
 
   // A slot bound `provider: 'chatgpt-oauth'` selects the ChatGPT-subscription
   // token for THIS tier ahead of OPENAI_API_KEY / an explicit key — see
@@ -209,10 +197,8 @@ export function applySlotCredentials(config: SlotCredentialTarget, bindings?: Mo
   // warning when both are present is the right UX fix, but this module has no
   // warning channel today. The redundant assignment is left in place so the
   // clear-branch below does not need a `chatgpt-oauth` carve-out.
-  // Contract: an AFK_PROVIDER pin can run this slot on another provider than the
-  // one its key was issued for; that provider then resolves its own key.
   if (binding.apiKey !== undefined) {
-    config.apiKey = slotKeyIsForeign(config.model, bindings, wire) ? undefined : binding.apiKey;
+    config.apiKey = binding.apiKey;
   } else if (
     route === 'openai-compatible' ||
     route === 'xai' ||
@@ -224,6 +210,7 @@ export function applySlotCredentials(config: SlotCredentialTarget, bindings?: Mo
     // unless the slot names an endpoint that source does not belong to. Under a
     // conflicting AFK_PROVIDER pin the slot's endpoint is not used, so neither
     // is its placeholder.
+    const wire = providerForModel(config.model, bindings ? { slots: bindings } : undefined);
     config.apiKey = sameCredentialFamily(wire, route) ? slotEndpointPlaceholderKey(binding, route) : undefined;
     // An `AFK_PROVIDER=xai-oauth` pin ignores this slot's endpoint and uses the login.
     if (route === 'xai-oauth') config.apiKey = undefined;
@@ -239,8 +226,6 @@ export function applySlotCredentials(config: SlotCredentialTarget, bindings?: Mo
     } else {
       config.baseUrl = binding.baseUrl;
     }
-  } else if (binding.provider === 'chatgpt-oauth') {
-    config.openaiBaseUrl = CHATGPT_BACKEND_BASE_URL;
   } else if (route === 'xai') {
     // Clear stale slot override when switching to an xAI tier without baseUrl.
     config.xaiBaseUrl = undefined;
@@ -251,11 +236,4 @@ export function applySlotCredentials(config: SlotCredentialTarget, bindings?: Mo
   // Cleared when the binding carries no cap so a stale value from a previous
   // slot does not leak onto a new slot after a /model switch.
   config.endpointConcurrency = binding.maxConcurrency;
-}
-
-/** The endpoint an OpenAI-routed `model` uses, given the session's global one. */
-export function openaiEndpointFor(model: string, globalBaseUrl: string | undefined): string | undefined {
-  const target: SlotCredentialTarget = { model, ...(globalBaseUrl ? { openaiBaseUrl: globalBaseUrl } : {}) };
-  applySlotCredentials(target);
-  return target.openaiBaseUrl;
 }

@@ -9,7 +9,7 @@
  * right provider with that provider's own key for every model.
  */
 import { env } from '../config/env.js';
-import { localBaseUrl } from '../cli/session-endpoint.js';
+import { localBaseUrl, openaiBaseUrl } from '../cli/session-endpoint.js';
 import { isProviderPinned } from '../cli/provider-fallback-factory.js';
 import { providerForModel } from '../agent/providers/index.js';
 import { isCustomOpenAIEndpoint } from '../agent/providers/openai-compatible/query/fast-tier-session.js';
@@ -19,7 +19,7 @@ import { resolveModelId } from '../agent/session/model-resolution.js';
 import { getConfiguredFallbackModel } from '../agent/session/fallback-model.js';
 import { resolveBinding, unconfiguredSlotError } from '../agent/session/model-slots.js';
 import { isValidModelArg } from '../agent/session/model-validate.js';
-import { applySlotCredentials, openaiEndpointFor, type SlotCredentialTarget } from '../agent/session/slot-credentials.js';
+import { applySlotCredentials, type SlotCredentialTarget } from '../agent/session/slot-credentials.js';
 import { slotKeyIsForeign } from '../agent/session/slot-key-owner.js';
 import type { AgentSession } from '../agent/session/agent-session.js';
 import { HttpError } from './http-error.js';
@@ -42,7 +42,7 @@ export function webModelRefusal(model: string, routed: boolean, launchModel?: st
   if (name.trim() === '') return 'Unknown model: (empty).';
   const unconfigured = unconfiguredSlotError(model);
   if (unconfigured !== undefined) return unconfigured;
-  if (!routed && (providerForModel(model) !== 'anthropic' || slotKeyIsForeign(model))) {
+  if (!routed && (providerForModel(model) !== 'anthropic' || slotKeyIsForeign(model, { baseUrl: localBaseUrl(), openaiBaseUrl: openaiBaseUrl() }))) {
     const pinned = env.AFK_PROVIDER?.trim();
     // Under a non-Anthropic pin every model is refused, so picking another one is no help.
     const advice = pinned && providerForModel('sonnet') !== 'anthropic'
@@ -86,11 +86,21 @@ export function webFastModeContext(model: string): FastModeContext {
     resolvedModelId,
     providerFamily,
     hasCustomEndpoint: isOpenAI
-      ? isCustomOpenAIEndpoint(openaiEndpointFor(model, env.AFK_OPENAI_BASE_URL))
+      ? isCustomOpenAIEndpoint(resolveBinding(model).baseUrl ?? openaiBaseUrl())
       : endpointOf(model, localBaseUrl()).baseUrl !== undefined,
     executionPath: 'top-level',
     ...(modelEligible !== undefined ? { modelEligible } : {}),
   };
+}
+
+/** Per session, the automatic-fallback notice that an explicit switch has since replaced. */
+const replacedFallback = new WeakMap<object, unknown>();
+
+/** The model the next request goes to. An automatic fallback does not update `chosen`. */
+export function servingModel(session: Pick<AgentSession, 'getSessionMetadata'>, chosen: string): string {
+  const { model, modelFallback } = session.getSessionMetadata();
+  if (modelFallback === undefined || replacedFallback.get(session) === modelFallback) return chosen;
+  return resolveModelId(modelFallback.to) === model ? modelFallback.to : chosen;
 }
 
 /**
@@ -103,7 +113,7 @@ export function webFastModeContext(model: string): FastModeContext {
  * model check. Throws before the provider or session metadata changes.
  */
 export function guardModelSwitch(
-  session: Pick<AgentSession, 'setModel'>,
+  session: Pick<AgentSession, 'setModel' | 'getSessionMetadata'>,
   startModel: string,
   routed: boolean,
   launchModel?: string,
@@ -120,6 +130,7 @@ export function guardModelSwitch(
         throw new Error(`${String(model).slice(0, 80)} uses a different endpoint or key from this chat. Start a new chat on it instead.`);
       }
     }
-    return setModel.call(session, model);
+    await setModel.call(session, model);
+    replacedFallback.set(session, session.getSessionMetadata().modelFallback);
   };
 }

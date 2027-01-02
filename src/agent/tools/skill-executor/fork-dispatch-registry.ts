@@ -9,6 +9,7 @@
  * @module agent/tools/skill-executor/fork-dispatch-registry
  */
 
+import { endpointKeysOpt } from '../../auth/endpoint-keys.js';
 import { withSkillIdentity } from './fork-identity.js';
 import type { SkillIdentity } from '../../types/skill-identity.js';
 import { SubagentManager } from '../../subagent.js';
@@ -80,6 +81,7 @@ export function buildSkillForkManager(
     // #652 coercion substitute: the session's real model, not the key's source model.
     ...(ctx.defaultModel !== undefined ? { sessionModel: ctx.defaultModel } : {}),
     ...(ctx.baseUrl !== undefined ? { baseUrl: ctx.baseUrl } : {}),
+    ...endpointKeysOpt(ctx.resolveApiKeyForModel),
     ...(ctx.traceWriter !== undefined ? { traceWriter: ctx.traceWriter } : {}),
     ...(ctx.surface !== undefined ? { surface: ctx.surface } : {}),
     progressSink: withSkillIdentity(getCurrentSink(), perPath.callId, perPath.identity),

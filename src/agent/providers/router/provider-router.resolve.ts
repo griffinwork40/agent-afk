@@ -11,7 +11,6 @@
 import type { ModelProvider } from '../../provider.js';
 import type { AgentConfig } from '../../types/config-types.js';
 import { applySlotCredentials, slotDecidesKey, withoutStartupSlot } from '../../session/slot-credentials.js';
-import { normalizeProviderId } from '../provider-id.js';
 import { slotDenyKey } from '../../tools/operator-denied.slots.js';
 import type { ProviderRouterDeps } from './provider-router.js';
 
@@ -62,7 +61,7 @@ export function resolveInner(
 
   // Per-tier slot credentials (model-slots Stage 2) override when a slot
   // carries explicit provider/baseUrl/apiKey for the (possibly aliased) model.
-  applySlotCredentials(innerConfig, undefined, normalizeProviderId(provider.name));
+  applySlotCredentials(innerConfig);
 
   // Identity = family + resolved endpoint(s) + resolved key. NUL-joined so no
   // value can collide across fields. In-memory only — never logged/persisted.

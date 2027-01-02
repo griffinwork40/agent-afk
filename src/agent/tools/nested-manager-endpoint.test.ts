@@ -1,6 +1,6 @@
 /**
- * A depth-2+ child that retries on another model stays on the session's
- * configured Anthropic endpoint. Real nested manager, handle and provider; only
+ * In `afk web` and ACP, a depth-2+ child that retries on another model stays on
+ * the session's Anthropic endpoint. Other surfaces retry as before. Real nested manager, handle and provider; only
  * the SDK client constructor is faked, so no network is opened.
  */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -17,6 +17,7 @@ vi.mock('../providers/shared/provider-stores.js', async (original) => {
     makeDefaultStateStore: () => track(real.makeDefaultStateStore()),
   };
 });
+import { bindKeysToEndpoint, type ApiKeyResolver } from '../auth/endpoint-keys.js';
 import type { ModelProvider } from '../provider.js';
 import type { SubagentManager } from '../subagent.js';
 import { useTmpAfkHome } from '../journal/__test-utils__/helpers.js';
@@ -60,7 +61,11 @@ const signal = new AbortController().signal;
 const parent = { sessionId: 'root', getInputStreamRef: () => ({ pushUserMessage: () => {} }), abortSignal: signal };
 const childProviderFactory = (): ModelProvider => ({}) as unknown as ModelProvider;
 
-const agentToolManager = (baseUrl: string | undefined): SubagentManager | undefined => buildChildConfig({
+/** What `resolveSessionEndpoint` builds for a hosted session on LOCAL. */
+const hosted = (): ApiKeyResolver => bindKeysToEndpoint(() => undefined, LOCAL);
+const terminal = (): ApiKeyResolver => () => 'SYNTHETIC-ANTHROPIC';
+
+const agentToolManager = (baseUrl: string | undefined, resolveApiKeyForModel: ApiKeyResolver): SubagentManager | undefined => buildChildConfig({
   parsed: {
     prompt: 'p', max_turns: 10, max_turns_explicit: false, max_tool_use_iterations: 0,
     max_tool_use_iterations_explicit: false, id_prefix: 'agent-tool', mode: 'foreground',
@@ -68,15 +73,16 @@ const agentToolManager = (baseUrl: string | undefined): SubagentManager | undefi
   namedAgent: undefined, depth: 0, maxDepth: 3, currentCwd: undefined, signal,
   defaultConfig: { ...(baseUrl !== undefined ? { baseUrl } : {}) },
   defaultSubagentModel: RETRY,
+  resolveApiKeyForModel,
   childProviderFactory,
   createChildExecutor: () => ({}) as unknown as SubagentExecutor,
 }).childManager;
 
-const skillManager = (baseUrl: string | undefined): SubagentManager | undefined => buildForkedChildConfig(
+const skillManager = (baseUrl: string | undefined, resolveApiKeyForModel: ApiKeyResolver): SubagentManager | undefined => buildForkedChildConfig(
   {
     ctx: {
       parentSession: parent, defaultModel: RETRY, defaultSubagentModel: RETRY, depth: 0, maxDepth: 3,
-      childProviderFactory, ...(baseUrl !== undefined ? { baseUrl } : {}),
+      resolveApiKeyForModel, childProviderFactory, ...(baseUrl !== undefined ? { baseUrl } : {}),
     },
     currentCwd: undefined,
   },
@@ -84,26 +90,30 @@ const skillManager = (baseUrl: string | undefined): SubagentManager | undefined 
   signal,
 ).childManager;
 
-it.each([['agent tool', agentToolManager], ['skill fork', skillManager]])(
-  'nested manager of the %s: the retry keeps the endpoint and never takes the ambient key',
-  async (_name, build) => {
-    for (const [baseUrl, key] of [[LOCAL, 'local'], [undefined, 'SYNTHETIC-ANTHROPIC']] as const) {
-      sent = [];
-      const manager = build(baseUrl)!;
-      const handle = await manager.forkSubagent({
-        parent: parent as never,
-        agentType: 'nested-endpoint',
-        config: { model: FIRST, ...(baseUrl !== undefined ? { baseUrl } : { apiKey: key }) },
-        modelFallback: { model: RETRY },
-      });
-      try { await handle.runToResult('synthetic prompt'); } finally { await manager.teardownAll(); }
-      expect(sent).toEqual([{ baseURL: baseUrl, key, model: FIRST }, { baseURL: baseUrl, key, model: RETRY }]);
-    }
-  },
-);
+it.each([['agent tool', agentToolManager], ['skill fork', skillManager]])('nested manager of the %s', async (_name, build) => {
+  const first = { baseURL: LOCAL, key: 'local', model: FIRST };
+  const cases = [
+    // Hosted: the retry keeps the endpoint and never takes the ambient key.
+    [hosted(), { baseURL: LOCAL, key: 'local', model: RETRY }],
+    // Terminal sessions: unchanged, the nested manager does not know the endpoint.
+    [terminal(), { baseURL: undefined, key: 'SYNTHETIC-ANTHROPIC', model: RETRY }],
+  ] as const;
+  for (const [resolver, retry] of cases) {
+    sent = [];
+    const manager = build(LOCAL, resolver)!;
+    const handle = await manager.forkSubagent({
+      parent: parent as never,
+      agentType: 'nested-endpoint',
+      config: { model: FIRST, baseUrl: LOCAL },
+      modelFallback: { model: RETRY },
+    });
+    try { await handle.runToResult('synthetic prompt'); } finally { await manager.teardownAll(); }
+    expect(sent).toEqual([first, retry]);
+  }
+});
 
 it('the tier\'s own endpoint the first attempt used is not carried to the retry', async () => {
-  const manager = agentToolManager(LOCAL)!;
+  const manager = agentToolManager(LOCAL, hosted())!;
   const handle = await manager.forkSubagent({
     parent: parent as never,
     agentType: 'nested-endpoint',

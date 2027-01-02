@@ -25,6 +25,7 @@ import type { ModelProvider } from '../provider.js';
 import type { ProviderId } from '../providers/index.js';
 import { providerForModel } from '../providers/index.js';
 import { resolveCredentialForModel } from '../auth/credential-resolver.js';
+import type { EndpointKeys } from '../auth/endpoint-keys.js';
 import { withoutStartupSlot } from '../session/slot-credentials.js';
 import { applyManagerApiKeyFallback, applyParentCredentialFallback } from '../tools/child-credential.js';
 import { buildPhaseRestrictedProvider } from '../tools/nesting.js';
@@ -39,6 +40,8 @@ export interface BuildForkModelFallbackArgs<T> {
   id: string;
   parentApiKey: string | undefined;
   parentBaseUrl: string | undefined;
+  /** Set only by surfaces that keep a session on its own endpoint (`afk web`, ACP). */
+  endpointKeys?: EndpointKeys | undefined;
   parentProvider: ProviderId | undefined;
   workspaceStore: WorkspaceStore | undefined;
 }
@@ -68,13 +71,10 @@ export function buildForkModelFallback<T>(args: BuildForkModelFallbackArgs<T>): 
   if (rebuildProvider === undefined) return undefined;
   let lastConfig: AgentConfig | undefined;
   const createSession = (): AgentSession => {
-    // The ambient Anthropic key belongs to api.anthropic.com. On a custom
-    // endpoint leave it out, so token resolution supplies the local key (#6100);
-    // a key the surface gave the parent still applies through the fallbacks.
-    const onCustomEndpoint = Boolean(args.parentBaseUrl) && providerForModel(toModel) === 'anthropic';
     const resolved = applyParentCredentialFallback({
       childModel: toModel,
-      resolved: onCustomEndpoint ? undefined : resolveCredentialForModel(toModel),
+      // The ambient Anthropic key belongs to api.anthropic.com, not to a session's own endpoint.
+      resolved: args.endpointKeys !== undefined ? args.endpointKeys.resolve(toModel) : resolveCredentialForModel(toModel),
       parentApiKey: args.parentApiKey,
     });
     const rebuilt = rebuildProvider();
@@ -89,7 +89,7 @@ export function buildForkModelFallback<T>(args: BuildForkModelFallbackArgs<T>): 
         parentApiKey: args.parentApiKey,
         parentProvider: args.parentProvider,
       }),
-      baseUrl: toOpenAI ? undefined : args.parentBaseUrl,
+      baseUrl: toOpenAI ? undefined : args.endpointKeys?.baseUrl ?? args.parentBaseUrl,
       provider: rebuilt,
       messageJournal: options.parent.messageJournal?.forSubagent(id, {
         model: toModel,

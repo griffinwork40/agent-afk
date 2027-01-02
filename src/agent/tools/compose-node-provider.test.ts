@@ -30,19 +30,9 @@ afterEach(() => {
 });
 
 describe('resolveComposeNodeProvider', () => {
-  it('builds a provider when the session has an endpoint, even without a workspace store', () => {
-    const result = resolveComposeNodeProvider('gpt-5.5', undefined, 'http://127.0.0.1:9/v1', {});
-    expect(result).toMatchObject({ provider: { providerOpts: { baseURL: 'http://127.0.0.1:9/v1' } } });
-    if ('provider' in result) openProviders.push(result.provider);
-  });
-
   it('keeps the legacy no-provider path for an unrestricted node without a store', () => {
     const result = resolveComposeNodeProvider('claude-haiku-5-5', undefined, undefined, {});
     expect(result).not.toHaveProperty('provider');
-  });
-
-  it.each(['claude-haiku-5-5', 'grok-4'])('leaves an unrestricted %s node on the bare path: the OpenAI endpoint is not its own', (model) => {
-    expect(resolveComposeNodeProvider(model, undefined, 'http://127.0.0.1:9/v1', {})).toEqual({});
   });
 
   it('returns a provider when workspace store is present', () => {
