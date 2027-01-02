@@ -61,6 +61,9 @@ vi.mock('./hooks/use-transcript', () => ({
 
 vi.mock('./hooks/use-queue', () => ({
   useQueue: () => ({
+    counts: new Map(),
+    sendable: new Set(),
+    reconcile: vi.fn(),
     enqueue: vi.fn(),
     flush: vi.fn(),
     clear: vi.fn(),
